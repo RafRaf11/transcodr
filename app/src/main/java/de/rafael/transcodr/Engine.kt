@@ -1,6 +1,8 @@
 package de.rafael.transcodr
 
 import android.content.Context
+import android.graphics.ImageFormat
+import android.media.ImageWriter
 import android.net.Uri
 import android.media.Image
 import android.media.MediaCodec
@@ -48,9 +50,22 @@ class Engine(
     /** ffmpeg-kit closes a SAF descriptor after one use, so every FFmpeg call gets a fresh one. */
     private fun saf(uri: Uri) = FFmpegKitConfig.getSafParameterForRead(context, uri)
 
+    /**
+     * How raw frames reach the encoder. The S23's c2.qti.hevc.encoder garbled
+     * P010 written through getInputImage (v0.2.1), so the encoder test tries all.
+     */
+    enum class Mode(val label: String, val tenBit: Boolean) {
+        IMAGE10("image10", true),     // ByteBuffer mode, Image planes
+        BUFFER10("buffer10", true),   // ByteBuffer mode, stride/slice-height from inputFormat
+        SURFACE10("surface10", true), // input Surface fed by ImageWriter(YCBCR_P010)
+        IMAGE8("image8", false),      // 8-bit NV12 through Image planes
+    }
+
     /** Converts [input] to [out]. Returns a short description of the encoder used. */
     fun run(
         input: Uri, info: ClipInfo, work: File, out: File,
+        mode: Mode = Mode.IMAGE10,
+        limitSec: Double? = null,
         onProgress: (progress: Float, fps: Float) -> Unit,
     ): String {
         val audio = File(work, "audio.m4a")
@@ -58,24 +73,13 @@ class Engine(
         try {
             if (info.audioCodec != null) {
                 onProgress(0f, 0f)
-                ffmpeg(Presets.audioArgs(saf(input), audio.path), "audio")
+                ffmpeg(Presets.audioArgs(saf(input), audio.path, limitSec), "audio")
             }
-            val hdr = info.isHlg
-            val picked = pickEncoder(info.width, info.height, tenBit = true)
-                ?: pickEncoder(info.width, info.height, tenBit = false)
-                ?: error("No hardware HEVC encoder for ${info.width}×${info.height}")
-            val used = try {
-                encode(input, info, picked, muxed, onProgress)
-            } catch (e: Cancelled) {
-                throw e
-            } catch (e: Exception) {
-                if (!picked.tenBit) throw e
-                log("10-bit encode failed (${describe(e)}), retrying in 8-bit")
-                val eight = pickEncoder(info.width, info.height, tenBit = false) ?: throw e
-                encode(input, info, eight, muxed, onProgress)
-            }
+            val enc = pickEncoder(info.width, info.height, mode.tenBit)
+                ?: error("No hardware HEVC encoder for ${info.width}×${info.height} (${mode.label})")
+            encode(input, info, enc, mode, limitSec, muxed, onProgress)
             ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path), "remux")
-            return used + if (hdr) " HLG" else ""
+            return (if (mode.tenBit) "H.265 10-bit" else "H.265 8-bit") + if (info.isHlg) " HLG" else ""
         } finally {
             audio.delete(); muxed.delete()
         }
@@ -83,9 +87,7 @@ class Engine(
 
     // ---------------------------------------------------------------- encoder
 
-    data class Picked(val name: String, val colorFormat: Int, val tenBit: Boolean)
-
-    private fun pickEncoder(w: Int, h: Int, tenBit: Boolean): Picked? {
+    private fun pickEncoder(w: Int, h: Int, tenBit: Boolean): String? {
         val p010 = CodecCapabilities.COLOR_FormatYUVP010
         val flex = CodecCapabilities.COLOR_FormatYUV420Flexible
         for (ci in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
@@ -95,33 +97,38 @@ class Engine(
             if (caps.videoCapabilities?.isSizeSupported(w, h) != true) continue
             if (tenBit) {
                 val main10 = caps.profileLevels.any { it.profile == CodecProfileLevel.HEVCProfileMain10 }
-                if (main10 && p010 in caps.colorFormats) return Picked(ci.name, p010, true)
+                if (main10 && p010 in caps.colorFormats) return ci.name
             } else if (flex in caps.colorFormats) {
-                return Picked(ci.name, flex, false)
+                return ci.name
             }
         }
         return null
     }
 
     private fun encode(
-        input: Uri, info: ClipInfo, enc: Picked, muxedFile: File,
-        onProgress: (Float, Float) -> Unit,
-    ): String {
+        input: Uri, info: ClipInfo, encName: String, mode: Mode, limitSec: Double?,
+        muxedFile: File, onProgress: (Float, Float) -> Unit,
+    ) {
         val w = info.width; val h = info.height
-        val bps = if (enc.tenBit) 2 else 1
-        val pixFmt = if (enc.tenBit) "p010le" else "nv12"
+        val bps = if (mode.tenBit) 2 else 1
+        val pixFmt = if (mode.tenBit) "p010le" else "nv12"
         val frameBytes = w * h * bps * 3 / 2
-        val totalFrames = (info.fps * info.durationSec).coerceAtLeast(1.0)
-        log("encoder ${enc.name}, ${if (enc.tenBit) "Main10 P010" else "Main NV12"}, frame $frameBytes B")
+        val seconds = limitSec?.let { minOf(it, info.durationSec) } ?: info.durationSec
+        val totalFrames = (info.fps * seconds).coerceAtLeast(1.0)
+        log("encoder $encName, mode ${mode.label}, frame $frameBytes B")
 
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, w, h).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, enc.colorFormat)
+            setInteger(MediaFormat.KEY_COLOR_FORMAT, when (mode) {
+                Mode.SURFACE10 -> CodecCapabilities.COLOR_FormatSurface
+                Mode.IMAGE8 -> CodecCapabilities.COLOR_FormatYUV420Flexible
+                else -> CodecCapabilities.COLOR_FormatYUVP010
+            })
             setInteger(MediaFormat.KEY_BIT_RATE, Presets.phoneBitrate(info).toInt())
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             setFloat(MediaFormat.KEY_FRAME_RATE, info.fps.toFloat())
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            if (enc.tenBit) setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.HEVCProfileMain10)
-            if (info.isHlg && enc.tenBit) {
+            if (mode.tenBit) setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.HEVCProfileMain10)
+            if (info.isHlg && mode.tenBit) {
                 setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
                 setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
             } else {
@@ -130,44 +137,48 @@ class Engine(
             }
             setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
         }
-        val codec = MediaCodec.createByCodecName(enc.name)
+        val codec = MediaCodec.createByCodecName(encName)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+        var writer: ImageWriter? = null
+        if (mode == Mode.SURFACE10) {
+            val surface = codec.createInputSurface()
+            writer = ImageWriter.newInstance(surface, 3, ImageFormat.YCBCR_P010)
+        }
         codec.start()
+        if (mode == Mode.BUFFER10) {
+            val f = codec.inputFormat
+            log("inputFormat $f")
+        }
 
+        // Output side on its own thread: with a Surface the input side can block.
         val muxer = MediaMuxer(muxedFile.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        var videoTrack = -1
-        var muxing = false
-        val outInfo = MediaCodec.BufferInfo()
-
-        var sawEos = false
-        fun drain(timeoutUs: Long) {
-            while (true) {
-                val idx = codec.dequeueOutputBuffer(outInfo, timeoutUs)
-                when {
-                    idx == MediaCodec.INFO_TRY_AGAIN_LATER -> return
-                    idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
-                        videoTrack = muxer.addTrack(codec.outputFormat)
-                        muxer.start(); muxing = true
-                    }
-                    idx >= 0 -> {
+        var drainError: Throwable? = null
+        val drainer = Thread({
+            try {
+                val outInfo = MediaCodec.BufferInfo()
+                var track = -1
+                while (true) {
+                    val idx = codec.dequeueOutputBuffer(outInfo, 20_000)
+                    if (idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        track = muxer.addTrack(codec.outputFormat); muxer.start()
+                    } else if (idx >= 0) {
                         val buf = codec.getOutputBuffer(idx)!!
                         val config = outInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
-                        if (!config && outInfo.size > 0 && muxing) {
-                            muxer.writeSampleData(videoTrack, buf, outInfo)
-                        }
+                        if (!config && outInfo.size > 0 && track >= 0) muxer.writeSampleData(track, buf, outInfo)
                         codec.releaseOutputBuffer(idx, false)
-                        if (outInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) { sawEos = true; return }
-                    }
+                        if (outInfo.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
+                    } else if (cancelled) break
                 }
-            }
-        }
+            } catch (t: Throwable) { drainError = t }
+        }, "drain")
+        drainer.start()
 
         val pipe = FFmpegKitConfig.registerNewFFmpegPipe(context)
         val readerOpen = java.util.concurrent.atomic.AtomicBoolean(false)
         val done = CountDownLatch(1)
         val ffLog = ArrayDeque<String>()
         session = FFmpegKit.executeWithArgumentsAsync(
-            Presets.decodeArgs(saf(input), pipe, pixFmt).toTypedArray(),
+            Presets.decodeArgs(saf(input), pipe, pixFmt, limitSec).toTypedArray(),
             {
                 // If FFmpeg died before opening the pipe, our open() would block forever.
                 if (!readerOpen.get()) Thread { runCatching { FileOutputStream(pipe).close() } }
@@ -181,41 +192,66 @@ class Engine(
         var frames = 0L
         var ok = false
         try {
-            FileInputStream(pipe).use { input ->
+            FileInputStream(pipe).use { inp ->
                 readerOpen.set(true)
                 val frame = ByteArray(frameBytes)
                 while (true) {
                     if (cancelled) throw Cancelled()
-                    val got = readFully(input, frame)
-                    var inIdx: Int
-                    do { inIdx = codec.dequeueInputBuffer(10_000); if (inIdx < 0) drain(0) } while (inIdx < 0)
-                    if (got < frameBytes) {
-                        codec.queueInputBuffer(inIdx, 0, 0, pts(frames, info.fps), MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                        break
+                    drainError?.let { throw it }
+                    val got = readFully(inp, frame)
+                    val eof = got < frameBytes
+                    val ptsUs = pts(frames, info.fps)
+                    if (writer != null) {
+                        if (eof) { codec.signalEndOfInputStream(); break }
+                        val img = writer.dequeueInputImage()
+                        if (frames == 0L) logImage(img)
+                        fill(img, frame, w, h, bps)
+                        img.timestamp = ptsUs * 1000
+                        writer.queueInputImage(img)
+                    } else {
+                        var idx: Int
+                        do {
+                            if (cancelled) throw Cancelled()
+                            idx = codec.dequeueInputBuffer(20_000)
+                        } while (idx < 0)
+                        if (eof) {
+                            codec.queueInputBuffer(idx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                            break
+                        }
+                        if (mode == Mode.BUFFER10) {
+                            val buf = codec.getInputBuffer(idx)!!
+                            val size = fillLinear(buf, codec.inputFormat, frame, w, h, bps)
+                            codec.queueInputBuffer(idx, 0, size, ptsUs, 0)
+                        } else {
+                            val capacity = codec.getInputBuffer(idx)!!.capacity()
+                            val img = codec.getInputImage(idx) ?: error("Encoder gives no input image")
+                            if (frames == 0L) logImage(img)
+                            fill(img, frame, w, h, bps)
+                            codec.queueInputBuffer(idx, 0, capacity, ptsUs, 0)
+                        }
                     }
-                    val capacity = codec.getInputBuffer(inIdx)!!.capacity()
-                    val img = codec.getInputImage(inIdx) ?: error("Encoder gives no input image")
-                    if (frames == 0L) log("input image ${img.width}×${img.height} " +
-                        img.planes.joinToString { "row ${it.rowStride} px ${it.pixelStride}" })
-                    fill(img, frame, w, h, bps)
-                    codec.queueInputBuffer(inIdx, 0, capacity, pts(frames, info.fps), 0)
                     frames++
-                    drain(0)
                     if (frames % 10 == 0L) {
                         val secs = (System.nanoTime() - started) / 1e9
                         onProgress((frames / totalFrames).toFloat().coerceIn(0f, 1f), (frames / secs).toFloat())
                     }
                 }
             }
-            while (!sawEos) drain(10_000)
+            drainer.join()
+            drainError?.let { throw it }
             ok = true
         } finally {
-            // Stop FFmpeg before it writes into a pipe nobody reads any more.
-            if (!ok) session?.let { FFmpegKit.cancel(it.sessionId) }
+            if (!ok) {
+                // Stop FFmpeg before it writes into a pipe nobody reads any more.
+                session?.let { FFmpegKit.cancel(it.sessionId) }
+                runCatching { codec.signalEndOfInputStream() }
+                drainer.join(3000)
+            }
             done.await()
             FFmpegKitConfig.closeFFmpegPipe(pipe)
             runCatching { codec.stop() }; codec.release()
-            runCatching { if (muxing) muxer.stop() }; muxer.release()
+            writer?.close()
+            runCatching { muxer.stop() }; muxer.release()
         }
         if (cancelled) throw Cancelled()
         val rc = session?.returnCode
@@ -223,8 +259,28 @@ class Engine(
             error("Decoder: " + synchronized(ffLog) { ffLog.joinToString("").lines().filter { it.isNotBlank() }.takeLast(5).joinToString("\n") })
         }
         log("encoded $frames frames")
-        return if (enc.tenBit) "H.265 10-bit" else "H.265 8-bit"
     }
+
+    private fun logImage(img: Image) = log("input image fmt ${img.format} ${img.width}×${img.height} " +
+        img.planes.joinToString { "row ${it.rowStride} px ${it.pixelStride} cap ${it.buffer.capacity()}" })
+
+    /**
+     * Classic ByteBuffer layout: Y rows at stride, UV plane starting at
+     * stride × slice-height. Returns the byte count to queue.
+     */
+    private fun fillLinear(buf: java.nio.ByteBuffer, f: MediaFormat, src: ByteArray, w: Int, h: Int, bps: Int): Int {
+        val stride = f.getIntegerOr(MediaFormat.KEY_STRIDE, w * bps)
+        val slice = f.getIntegerOr(MediaFormat.KEY_SLICE_HEIGHT, h)
+        val row = w * bps
+        buf.clear()
+        for (r in 0 until h) { buf.position(r * stride); buf.put(src, r * row, row) }
+        val uvStart = stride * slice
+        for (r in 0 until h / 2) { buf.position(uvStart + r * stride); buf.put(src, w * h * bps + r * row, row) }
+        return uvStart + stride * (h / 2)
+    }
+
+    private fun MediaFormat.getIntegerOr(key: String, def: Int) =
+        if (containsKey(key)) getInteger(key).takeIf { it > 0 } ?: def else def
 
     private fun pts(frame: Long, fps: Double) = (frame * 1_000_000.0 / fps).toLong()
 

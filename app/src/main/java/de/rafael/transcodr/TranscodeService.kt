@@ -90,8 +90,46 @@ class TranscodeService : Service() {
         }
     }
 
+    /** Converts the first 2 s once per Engine.Mode and saves each result. */
+    private fun runTest(job: Job, info: ClipInfo) {
+        val started = System.currentTimeMillis()
+        val results = mutableListOf<String>()
+        var last: android.net.Uri? = null
+        var bytes = 0L
+        Jobs.setState(job.id, JobState.Running(0f, 0f, null))
+        val modes = Engine.Mode.entries
+        for ((i, mode) in modes.withIndex()) {
+            val work = File(cacheDir, "test_${job.id}_${mode.label}").apply { deleteRecursively(); mkdirs() }
+            val out = File(work, "out.mp4")
+            try {
+                Diag.log("test ${mode.label}")
+                val engine = Engine(this) { Diag.log(it) }
+                currentEngine = engine
+                engine.run(job.uri, info, work, out, mode, limitSec = 2.0) { p, fps ->
+                    Jobs.setState(job.id, JobState.Running((i + p) / modes.size, fps, null))
+                }
+                val check = runCatching { keyframeCheck(out, 2.0) }.getOrElse { describe(it) }
+                last = saveToGallery(out, job.name.substringBeforeLast('.') + "_test_${mode.label}.mp4", info)
+                bytes += out.length()
+                results += "${mode.label}: ok ($check)"
+            } catch (e: Engine.Cancelled) {
+                Jobs.setState(job.id, JobState.Cancelled); return
+            } catch (e: Throwable) {
+                Diag.log("test ${mode.label} failed: ${Diag.stack(e)}")
+                results += "${mode.label}: FAILED ${describe(e).take(120)}"
+            } finally {
+                work.deleteRecursively(); currentEngine = null
+            }
+        }
+        Diag.log("test results:\n" + results.joinToString("\n"))
+        val summary = "Encoder test, saved as *_test_<mode>.mp4:\n" + results.joinToString("\n")
+        Jobs.setState(job.id, last?.let { JobState.Done(it, bytes, (System.currentTimeMillis() - started) / 1000, summary) }
+            ?: JobState.Failed(summary))
+    }
+
     private fun runJob(job: Job) {
         val info = job.info ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
+        if (job.test) { currentJobId = job.id; try { runTest(job, info) } finally { currentJobId = -1 }; return }
         currentJobId = job.id
         val started = System.currentTimeMillis()
         val work = File(cacheDir, "job_${job.id}").apply { deleteRecursively(); mkdirs() }

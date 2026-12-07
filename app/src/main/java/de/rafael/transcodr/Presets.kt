@@ -18,17 +18,19 @@ object Presets {
     fun estimatedOutputBytes(info: ClipInfo): Long =
         ((phoneBitrate(info) * 1.3 + 192_000) / 8.0 * info.durationSec).toLong()
 
-    fun audioArgs(input: String, output: String) = listOf(
-        "-hide_banner", "-y", "-i", input,
-        "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "192k", "-ac", "2", output,
-    )
+    fun audioArgs(input: String, output: String, limitSec: Double? = null) = buildList {
+        addAll(listOf("-hide_banner", "-y", "-i", input))
+        limitSec?.let { addAll(listOf("-t", it.toString())) }
+        addAll(listOf("-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "192k", "-ac", "2", output))
+    }
 
     /** Software decode of the first video stream into raw frames for MediaCodec. */
-    fun decodeArgs(input: String, pipe: String, pixFmt: String) = listOf(
-        "-hide_banner", "-y", "-i", input,
-        "-map", "0:v:0", "-an", "-sn", "-dn",
-        "-vf", "format=$pixFmt", "-f", "rawvideo", "-pix_fmt", pixFmt, pipe,
-    )
+    fun decodeArgs(input: String, pipe: String, pixFmt: String, limitSec: Double? = null) = buildList {
+        addAll(listOf("-hide_banner", "-y", "-i", input))
+        limitSec?.let { addAll(listOf("-t", it.toString())) }
+        addAll(listOf("-map", "0:v:0", "-an", "-sn", "-dn",
+            "-vf", "format=$pixFmt", "-f", "rawvideo", "-pix_fmt", pixFmt, pipe))
+    }
 
     /** Stream copy: MediaMuxer's video + FFmpeg's AAC + the source's metadata, index at the front. */
     fun remuxArgs(video: String, audio: String?, source: String, output: String): List<String> = buildList {

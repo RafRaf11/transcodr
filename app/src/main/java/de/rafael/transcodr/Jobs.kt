@@ -24,6 +24,8 @@ data class Job(
     val name: String,
     val info: ClipInfo? = null,
     val state: JobState = JobState.Probing,
+    /** Encoder test: 2 s in every Engine.Mode, each saved separately. */
+    val test: Boolean = false,
 )
 
 /** In-memory queue shared by the UI and the service (same process). */
