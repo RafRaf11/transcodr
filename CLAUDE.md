@@ -23,10 +23,17 @@ in WhatsApp. Plan and milestones: `PLAN.md`.
   `getSafParameterForRead` for every call.
 - The fork's POM omits `com.arthenica:smart-exception-java`; without it
   `FFmpegKitConfig` fails to load.
+- **Portrait clips** carry a display matrix (90°). Decode with `-noautorotate`
+  (frames stay w×h as probed), give MediaMuxer `setOrientationHint`, and set
+  `-display_rotation` in the remux. Auto-rotated frames are h×w and were read
+  as garbage (2026-12-07).
+- The **Test** button converts 2 s in four encoder input modes
+  (`Engine.Mode`) and dumps the first raw frame's luma to `Pictures/Transcodr`;
+  all four modes work on the S23 once rotation is right. Default: `IMAGE10`.
 - Every finished job shows a keyframe check, and the Log button copies the run
   log (`Diag.kt`). After a crash the app shows Android's exit reason.
-- Measured on the S23 (Engine 1, 2026-12-07): 4K50 H.264 4:2:2 decodes at
-  ~7–9 fps, so 31 s of footage takes ~3 min.
+- Measured on the S23 (2026-12-07): 4K50 H.264 4:2:2 → 10-bit HEVC runs at
+  ~9–10 fps, so 31 s of footage takes ~3 min.
 - Output: temp file in `cacheDir`, then a copy into MediaStore
   `Movies/Transcodr` (`IS_PENDING`, `DATE_TAKEN` from `creation_time`).
 - Pure logic (`Clip.kt`, `Presets.kt`) is unit-tested without Android. Keep it
