@@ -11,8 +11,8 @@ android {
         applicationId = "de.rafael.transcodr"
         minSdk = 34
         targetSdk = 37
-        versionCode = 14
-        versionName = "0.5.0"
+        versionCode = 15
+        versionName = "0.5.1"
         // The S23 is arm64; dropping x86_64 halves the APK.
         ndk { abiFilters += "arm64-v8a" }
     }

@@ -12,6 +12,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -193,21 +200,37 @@ private fun Screen(
     onOpen: (Uri) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        // Compact header: title + actions in one row, presets as small chips in one row.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Transcodr", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            if (pending > 1) TextButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
+            Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)) { Text("+ Add") }
+        }
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        ) {
             Preset.entries.forEach { p ->
-                if (p == preset) Button(onClick = { onPreset(p) }) { Text(p.label) }
-                else OutlinedButton(onClick = { onPreset(p) }) { Text(p.label) }
+                val on = p == preset
+                Text(
+                    p.short,
+                    color = if (on) Navy else Color.White.copy(alpha = 0.85f),
+                    fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(if (on) Teal else NavyCard)
+                        .clickable { onPreset(p) }
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
         }
-        Text(preset.description, color = Teal, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onAdd) { Text("Add clips") }
-            if (pending > 1) OutlinedButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
-        }
+        Text(preset.description, color = Teal.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 2,
+            overflow = TextOverflow.Ellipsis)
         crashReport?.let { r ->
             Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -223,7 +246,7 @@ private fun Screen(
         }
         if (jobs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Share clips from the gallery or the Creators' App,\nor tap Add clips.",
+                Text("Share clips from the gallery or the Creators' App,\nor tap + Add.",
                     color = Color.White.copy(alpha = 0.6f))
             }
         }

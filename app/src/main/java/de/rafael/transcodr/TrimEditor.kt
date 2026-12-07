@@ -143,7 +143,7 @@ private fun Preview(uri: Uri, atSec: Double, info: ClipInfo, modifier: Modifier)
     val portrait = info.rotation == 90 || info.rotation == 270
     val ratio = if (portrait) info.height.toFloat() / info.width else info.width.toFloat() / info.height
     Box(
-        modifier.aspectRatio(ratio.coerceIn(0.4f, 2.5f)).heightIn(max = 220.dp)
+        modifier.aspectRatio(ratio.coerceIn(0.4f, 2.5f)).heightIn(max = 160.dp)
             .clip(RoundedCornerShape(8.dp)).background(Color(0xFF1B3358)),
         contentAlignment = Alignment.Center,
     ) {

@@ -5,11 +5,11 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-enum class Preset(val label: String, val suffix: String, val description: String) {
-    PHONE("Phone 4K", "phone", "H.265 10-bit, same resolution and frame rate, for the gallery"),
-    PHONE_1080("Phone 1080p", "phone1080", "H.265 10-bit 1080p, same frame rate, a third of the size"),
-    WHATSAPP("WhatsApp HD", "whatsapp", "H.264 720p, 25/30 fps, ≤ 2.4 Mbit/s: WhatsApp HD sends it unchanged"),
-    WHATSAPP_DOC("WhatsApp file", "whatsappfile", "H.264 1080p, up to 50/60 fps: send via 📎 → Document, no recompression"),
+enum class Preset(val label: String, val short: String, val suffix: String, val description: String) {
+    PHONE("Phone 4K", "Phone 4K", "phone", "H.265 10-bit, same resolution and frame rate, for the gallery"),
+    PHONE_1080("Phone 1080p", "1080p", "phone1080", "H.265 10-bit 1080p, same frame rate, a third of the size"),
+    WHATSAPP("WhatsApp HD", "WA HD", "whatsapp", "H.264 720p, 25/30 fps, ≤ 2.4 Mbit/s: WhatsApp HD sends it unchanged"),
+    WHATSAPP_DOC("WhatsApp file", "WA file", "whatsappfile", "H.264 1080p, up to 50/60 fps: send via 📎 → Document, no recompression"),
 }
 
 /** Everything the engine needs to know about the output. Width/height are in stored (unrotated) orientation. */
