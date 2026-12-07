@@ -115,7 +115,7 @@ class ClipTest {
         // 5 min: total must stay under 95 MB.
         val v = Presets.whatsappVideoBitrate(300.0)
         assertTrue((v + 128_000) / 8.0 * 300 <= Presets.WHATSAPP_BUDGET_BYTES)
-        assertEquals(6_000_000L, Presets.whatsappVideoBitrate(30.0)) // short clips capped
+        assertEquals(2_400_000L, Presets.whatsappVideoBitrate(30.0)) // short clips capped
     }
 
     @Test fun whatsappWarnsWhenTooLong() {

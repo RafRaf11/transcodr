@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 
 enum class Preset(val label: String, val suffix: String, val description: String) {
     PHONE("Phone", "phone", "H.265 10-bit 4:2:0, same resolution and frame rate"),
-    WHATSAPP("WhatsApp HD", "whatsapp", "H.264 720p, 25/30 fps, under 95 MB"),
+    WHATSAPP("WhatsApp HD", "whatsapp", "H.264 720p, 25/30 fps, ≤ 2.4 Mbit/s like WhatsApp HD"),
 }
 
 /** Everything the engine needs to know about the output. Width/height are in stored (unrotated) orientation. */
@@ -32,7 +32,11 @@ object Presets {
     /** WhatsApp HD media limit is 100 MB; leave room for the container and rounding. */
     const val WHATSAPP_BUDGET_BYTES = 95_000_000L
     private const val WA_AUDIO = 128_000
-    private const val WA_MAX_VIDEO = 6_000_000L
+    /**
+     * WhatsApp HD re-encodes anything above its own target: a 6 Mbit/s 720p file
+     * came back at 2.56 Mbit/s (2026-12-07). Staying at its rate gives it no reason to.
+     */
+    private const val WA_MAX_VIDEO = 2_400_000L
     private const val WA_MIN_VIDEO = 1_000_000L
 
     fun spec(preset: Preset, info: ClipInfo): OutputSpec = when (preset) {
