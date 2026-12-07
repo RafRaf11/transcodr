@@ -73,7 +73,10 @@ computes the bitrate from the duration so the file fits under ~95 MB. If even
    because seeking froze in its output (parameter sets only in frame 1).
 3. **v0.3:** WhatsApp HD preset: H.264 720p, 25/30 fps, bitrate from duration to stay under 95 MB, warning when it cannot fit (WhatsApp HD caps at 720p; 1080p only as document).
 4. **v0.4:** presets Phone 4K, Phone 1080p, WhatsApp HD, WhatsApp file (1080p H.264, ≤ 1.9 GB). Next: trimming, thermal pause, v1.0 cleanup.
-5. Later: S-Log3 LUT (not needed for now).
+5. **v0.5–0.6:** trimming with preview frames, compact header, settings
+   (technical preset names, free codec × resolution choice).
+6. **v1.0.0 (2026-12-07):** thermal pause, diagnostics removed, release-signed.
+7. Later: S-Log3 LUT (not needed for now), speed.
 
 ## Test plan
 

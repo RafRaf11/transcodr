@@ -90,46 +90,8 @@ class TranscodeService : Service() {
         }
     }
 
-    /** Converts the first 2 s once per Engine.Mode and saves each result. */
-    private fun runTest(job: Job, info: ClipInfo) {
-        val started = System.currentTimeMillis()
-        val results = mutableListOf<String>()
-        var last: android.net.Uri? = null
-        var bytes = 0L
-        Jobs.setState(job.id, JobState.Running(0f, 0f, null))
-        val modes = Engine.Mode.entries
-        for ((i, mode) in modes.withIndex()) {
-            val work = File(cacheDir, "test_${job.id}_${mode.label}").apply { deleteRecursively(); mkdirs() }
-            val out = File(work, "out.mp4")
-            try {
-                Diag.log("test ${mode.label}")
-                val engine = Engine(this) { Diag.log(it) }
-                currentEngine = engine
-                engine.run(job.uri, info, Presets.spec(Preset.PHONE, info), work, out, mode, limitSec = 2.0, diagnostics = true) { p, fps ->
-                    Jobs.setState(job.id, JobState.Running((i + p) / modes.size, fps, null))
-                }
-                val check = runCatching { keyframeCheck(out, 2.0) }.getOrElse { describe(it) }
-                last = saveToGallery(out, job.name.substringBeforeLast('.') + "_test_${mode.label}.mp4", info)
-                bytes += out.length()
-                results += "${mode.label}: ok ($check)"
-            } catch (e: Engine.Cancelled) {
-                Jobs.setState(job.id, JobState.Cancelled); return
-            } catch (e: Throwable) {
-                Diag.log("test ${mode.label} failed: ${Diag.stack(e)}")
-                results += "${mode.label}: FAILED ${describe(e).take(120)}"
-            } finally {
-                work.deleteRecursively(); currentEngine = null
-            }
-        }
-        Diag.log("test results:\n" + results.joinToString("\n"))
-        val summary = "Encoder test, saved as *_test_<mode>.mp4:\n" + results.joinToString("\n")
-        Jobs.setState(job.id, last?.let { JobState.Done(it, bytes, (System.currentTimeMillis() - started) / 1000, summary) }
-            ?: JobState.Failed(summary))
-    }
-
     private fun runJob(job: Job) {
         val info = job.effectiveInfo ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
-        if (job.test) { currentJobId = job.id; try { runTest(job, info) } finally { currentJobId = -1 }; return }
         currentJobId = job.id
         val started = System.currentTimeMillis()
         val work = File(cacheDir, "job_${job.id}").apply { deleteRecursively(); mkdirs() }
@@ -149,11 +111,21 @@ class TranscodeService : Service() {
             val engine = Engine(this) { Diag.log(it) }
             currentEngine = engine
             var lastNotify = 0L
+            var paused = false
+            var last = JobState.Running(0f, 0f, null)
             val used = engine.run(job.uri, info, spec, work, out,
-                limitSec = job.trim?.let { info.durationSec }, startSec = job.trimStart) { p, fps ->
+                limitSec = job.trim?.let { info.durationSec }, startSec = job.trimStart,
+                onPaused = { p ->
+                    paused = p
+                    last = last.copy(paused = p)
+                    Jobs.setState(job.id, last)
+                    notify(job, last.progress, 0f, null, hotPause = p)
+                },
+            ) { p, fps ->
                 val elapsed = (System.currentTimeMillis() - started) / 1000.0
-                val eta = if (p > 0.02f) ((elapsed / p) - elapsed).toLong() else null
-                Jobs.setState(job.id, JobState.Running(p, fps, eta))
+                val eta = if (p > 0.02f && !paused) ((elapsed / p) - elapsed).toLong() else null
+                last = JobState.Running(p, fps, eta, paused)
+                Jobs.setState(job.id, last)
                 val now = System.currentTimeMillis()
                 if (now - lastNotify > 1000) { lastNotify = now; notify(job, p, fps, eta) }
             }
@@ -163,7 +135,7 @@ class TranscodeService : Service() {
             Diag.log("output check: $check")
             val uri = saveToGallery(out, outputName(job.name, job.suffix), info, job.trimStart)
             Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000,
-                "$used · $check" + if (job.custom == null) whatsappNote(job.preset, out.length()) else ""))
+                used + if (job.custom == null) whatsappNote(job.preset, out.length()) else ""))
         } catch (e: Engine.Cancelled) {
             Diag.log("job cancelled")
             Jobs.setState(job.id, JobState.Cancelled)
@@ -220,10 +192,9 @@ class TranscodeService : Service() {
     private fun outputName(source: String, suffix: String): String =
         source.substringBeforeLast('.') + "_$suffix.mp4"
 
-    private fun notify(job: Job, progress: Float, fps: Float, eta: Long?) {
-        val thermal = getSystemService(PowerManager::class.java).currentThermalStatus
-        val hot = if (thermal >= PowerManager.THERMAL_STATUS_SEVERE) " · phone is hot" else ""
-        val text = progressText(progress, fps, eta) + hot
+    private fun notify(job: Job, progress: Float, fps: Float, eta: Long?, hotPause: Boolean = false) {
+        val text = if (hotPause) "${(progress * 100).toInt()} % · paused: phone is too hot, continues when cooler"
+            else progressText(progress, fps, eta)
         getSystemService(NotificationManager::class.java)
             .notify(NOTIF_ID, notification(job.name, text, (progress * 1000).toInt(), job.id))
     }
