@@ -2,7 +2,7 @@
 
 **Transcodr**: Android app (Kotlin/Compose, arm64 only) that converts Sony a6700
 clips on the owner's Galaxy S23 so they play in the gallery and can be shared
-in WhatsApp. Plan and milestones: `PLAN.md`.
+in WhatsApp. Plan, milestones and **open points**: `PLAN.md`.
 
 ## Key facts
 

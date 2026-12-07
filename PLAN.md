@@ -86,3 +86,23 @@ Real a6700 clips on the S23: XAVC S 4K 25p 10-bit 4:2:2, 4K 50p, 100p,
 XAVC HS 4:2:2. Check that the output plays in the Samsung gallery, that
 the date is right, that the colours match, and the speed (fps) and
 temperature.
+
+## Open points (as of 2026-12-07, v1.1.0)
+
+**Not yet tested on the S23** (shipped in 1.1.0 at the owner's request, to be
+tested in daily use; a 1.1.1 follows if something is off):
+- Colour fix S-Log3 → Rec.709 and HLG → Rec.709 (computed LUT; check skin
+  tones and highlights against the camera's own LUT look).
+- Stabilisation (vid.stab, two passes; check speed and the zoom).
+- 9:16 crop with position slider.
+- Slow motion 2×/4× (50p/100p clips).
+
+**Offered, not decided:**
+- Auto mode folder filter: "all folders" (current) or only the Creators' App
+  folder.
+- From the feature list: audio only (M4A), update check against GitHub
+  releases, faster decoding.
+
+**Decided against:**
+- Two conversions at once (made the phone sluggish, removed in 1.1.0).
+- Sharing several clips to WhatsApp at once.
