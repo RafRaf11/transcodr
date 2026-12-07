@@ -130,16 +130,12 @@ class MainActivity : ComponentActivity() {
                     onDismissReport = { report = null },
                     onAdd = { pick.launch(arrayOf("video/*")) },
                     onConvert = { id ->
-                        Jobs.update(id) { it.copy(test = false, preset = preset, custom = custom, state = JobState.Queued) }
-                        TranscodeService.start(this)
-                    },
-                    onTest = { id ->
-                        Jobs.update(id) { it.copy(test = true, state = JobState.Queued) }
+                        Jobs.update(id) { it.copy(preset = preset, custom = custom, state = JobState.Queued) }
                         TranscodeService.start(this)
                     },
                     onConvertAll = {
                         jobs.filter(::wanted)
-                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, preset = preset, custom = custom, state = JobState.Queued) } }
+                            .forEach { j -> Jobs.update(j.id) { it.copy(preset = preset, custom = custom, state = JobState.Queued) } }
                         TranscodeService.start(this)
                     },
                     onCancel = { job ->
@@ -216,7 +212,6 @@ private fun Screen(
     onDismissReport: () -> Unit,
     onAdd: () -> Unit,
     onConvert: (Long) -> Unit,
-    onTest: (Long) -> Unit,
     onConvertAll: () -> Unit,
     onCancel: (Job) -> Unit,
     onRemove: (Long) -> Unit,
@@ -269,7 +264,7 @@ private fun Screen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs, key = { it.id }) { job ->
-                JobCard(job, preset, custom, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
+                JobCard(job, preset, custom, onConvert, onCancel, onRemove, onCopyLog, onShare, onOpen)
             }
         }
     }
@@ -281,7 +276,6 @@ private fun JobCard(
     preset: Preset,
     custom: Custom?,
     onConvert: (Long) -> Unit,
-    onTest: (Long) -> Unit,
     onCancel: (Job) -> Unit,
     onRemove: (Long) -> Unit,
     onCopyLog: () -> Unit,
@@ -329,7 +323,11 @@ private fun JobCard(
                     val preparing = s.progress == 0f && s.fps == 0f
                     val spec = job.spec()
                     ProgressBlock(
-                        stage = if (job.test) "Encoder test" else if (preparing) "Preparing audio…" else "Converting",
+                        stage = when {
+                            s.paused -> "Paused: phone too hot"
+                            preparing -> "Preparing audio…"
+                            else -> "Converting"
+                        },
                         progress = if (preparing) null else s.progress,
                         detail = listOfNotNull(
                             if (s.fps > 0f) String.format(java.util.Locale.ROOT, "%.1f fps", s.fps) else null,
@@ -353,7 +351,6 @@ private fun JobCard(
                         }.also {
                             if (job.info != null) {
                                 TextButton(onClick = { trimming = !trimming }) { Text(if (trimming) "Close trim" else "Trim") }
-                                TextButton(onClick = { onTest(job.id) }) { Text("Test") }
                             }
                         }
                     JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text("Cancel") }
@@ -365,11 +362,8 @@ private fun JobCard(
                     else -> {}
                 }
                 Spacer(Modifier.width(4.dp))
-                if (job.state is JobState.Done || job.state is JobState.Failed) {
-                    TextButton(onClick = onCopyLog) { Text("Log") }
-                }
-                if (job.state is JobState.Done) {
-                    TextButton(onClick = { onTest(job.id) }) { Text("Test") }
+                if (job.state is JobState.Failed) {
+                    TextButton(onClick = onCopyLog) { Text("Copy log") }
                 }
                 if (job.state !is JobState.Running && job.state != JobState.Queued && job.state != JobState.Saving) {
                     TextButton(onClick = { onRemove(job.id) }) { Text("Remove") }

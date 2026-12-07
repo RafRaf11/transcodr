@@ -1,8 +1,6 @@
 package de.rafael.transcodr
 
 import android.content.Context
-import android.graphics.ImageFormat
-import android.media.ImageWriter
 import android.net.Uri
 import android.media.Image
 import android.media.MediaCodec
@@ -12,6 +10,7 @@ import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.os.PowerManager
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.arthenica.ffmpegkit.FFmpegSession
@@ -50,24 +49,12 @@ class Engine(
     /** ffmpeg-kit closes a SAF descriptor after one use, so every FFmpeg call gets a fresh one. */
     private fun saf(uri: Uri) = FFmpegKitConfig.getSafParameterForRead(context, uri)
 
-    /**
-     * How raw frames reach the encoder. The S23's c2.qti.hevc.encoder garbled
-     * P010 written through getInputImage (v0.2.1), so the encoder test tries all.
-     */
-    enum class Mode(val label: String, val tenBit: Boolean) {
-        IMAGE10("image10", true),     // ByteBuffer mode, Image planes
-        BUFFER10("buffer10", true),   // ByteBuffer mode, stride/slice-height from inputFormat
-        SURFACE10("surface10", true), // input Surface fed by ImageWriter(YCBCR_P010)
-        IMAGE8("image8", false),      // 8-bit NV12 through Image planes
-    }
-
     /** Converts [input] to [out]. Returns a short description of the encoder used. */
     fun run(
         input: Uri, info: ClipInfo, spec: OutputSpec, work: File, out: File,
-        mode: Mode = if (spec.tenBit) Mode.IMAGE10 else Mode.IMAGE8,
         limitSec: Double? = null,
         startSec: Double = 0.0,
-        diagnostics: Boolean = false,
+        onPaused: (Boolean) -> Unit = {},
         onProgress: (progress: Float, fps: Float) -> Unit,
     ): String {
         val audio = File(work, "audio.m4a")
@@ -77,12 +64,12 @@ class Engine(
                 onProgress(0f, 0f)
                 ffmpeg(Presets.audioArgs(saf(input), audio.path, spec.audioBitrate, limitSec, startSec), "audio")
             }
-            val enc = pickEncoder(spec.mime, spec.width, spec.height, mode.tenBit)
-                ?: error("No hardware ${spec.mime} encoder for ${spec.width}×${spec.height} (${mode.label})")
-            encode(input, info, spec, enc, mode, limitSec, startSec, diagnostics, muxed, onProgress)
+            val enc = pickEncoder(spec.mime, spec.width, spec.height, spec.tenBit)
+                ?: error("No hardware ${spec.mime} encoder for ${spec.width}×${spec.height}")
+            encode(input, info, spec, enc, limitSec, startSec, muxed, onPaused, onProgress)
             ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path,
                 info.rotation, hevc = spec.mime == MediaFormat.MIMETYPE_VIDEO_HEVC), "remux")
-            return spec.label + if (info.isHlg && mode.tenBit) " HLG" else ""
+            return spec.label + if (info.isHlg && spec.tenBit) " HLG" else ""
         } finally {
             audio.delete(); muxed.delete()
         }
@@ -109,34 +96,32 @@ class Engine(
     }
 
     private fun encode(
-        input: Uri, info: ClipInfo, spec: OutputSpec, encName: String, mode: Mode, limitSec: Double?, startSec: Double, diagnostics: Boolean,
-        muxedFile: File, onProgress: (Float, Float) -> Unit,
+        input: Uri, info: ClipInfo, spec: OutputSpec, encName: String, limitSec: Double?, startSec: Double,
+        muxedFile: File, onPaused: (Boolean) -> Unit, onProgress: (Float, Float) -> Unit,
     ) {
         val w = spec.width; val h = spec.height
-        val bps = if (mode.tenBit) 2 else 1
-        val pixFmt = if (mode.tenBit) "p010le" else "nv12"
+        val bps = if (spec.tenBit) 2 else 1
+        val pixFmt = if (spec.tenBit) "p010le" else "nv12"
         val frameBytes = w * h * bps * 3 / 2
         val seconds = limitSec?.let { minOf(it, info.durationSec) } ?: info.durationSec
         val totalFrames = (spec.fps * seconds).coerceAtLeast(1.0)
         log("encoder $encName, ${spec.label} ${w}×$h @ ${spec.fps} fps, ${spec.videoBitrate / 1000} kbit/s, " +
-            "mode ${mode.label}, frame $frameBytes B, rotation ${info.rotation}")
+            "frame $frameBytes B, rotation ${info.rotation}")
         val avcHigh = spec.mime == MediaFormat.MIMETYPE_VIDEO_AVC && MediaCodecList(MediaCodecList.REGULAR_CODECS)
             .codecInfos.first { it.name == encName }.getCapabilitiesForType(spec.mime)
             .profileLevels.any { it.profile == CodecProfileLevel.AVCProfileHigh }
 
         val format = MediaFormat.createVideoFormat(spec.mime, w, h).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, when (mode) {
-                Mode.SURFACE10 -> CodecCapabilities.COLOR_FormatSurface
-                Mode.IMAGE8 -> CodecCapabilities.COLOR_FormatYUV420Flexible
-                else -> CodecCapabilities.COLOR_FormatYUVP010
-            })
+            // Frames go in through getInputImage: P010 for 10-bit, flexible 4:2:0 (NV12) for 8-bit.
+            setInteger(MediaFormat.KEY_COLOR_FORMAT,
+                if (spec.tenBit) CodecCapabilities.COLOR_FormatYUVP010 else CodecCapabilities.COLOR_FormatYUV420Flexible)
             setInteger(MediaFormat.KEY_BIT_RATE, spec.videoBitrate.toInt())
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
             setFloat(MediaFormat.KEY_FRAME_RATE, spec.fps.toFloat())
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            if (mode.tenBit) setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.HEVCProfileMain10)
+            if (spec.tenBit) setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.HEVCProfileMain10)
             if (avcHigh) setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.AVCProfileHigh)
-            if (info.isHlg && mode.tenBit) {
+            if (info.isHlg && spec.tenBit) {
                 setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
                 setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
             } else {
@@ -147,18 +132,9 @@ class Engine(
         }
         val codec = MediaCodec.createByCodecName(encName)
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        var writer: ImageWriter? = null
-        if (mode == Mode.SURFACE10) {
-            val surface = codec.createInputSurface()
-            writer = ImageWriter.newInstance(surface, 3, ImageFormat.YCBCR_P010)
-        }
         codec.start()
-        if (mode == Mode.BUFFER10) {
-            val f = codec.inputFormat
-            log("inputFormat $f")
-        }
 
-        // Output side on its own thread: with a Surface the input side can block.
+        // Output side on its own thread, so input and output never wait on each other.
         val muxer = MediaMuxer(muxedFile.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
         if (info.rotation != 0) muxer.setOrientationHint(info.rotation)
         var drainError: Throwable? = null
@@ -209,42 +185,23 @@ class Engine(
                     drainError?.let { throw it }
                     val got = readFully(inp, frame)
                     val eof = got < frameBytes
-                    if (frames == 0L) {
-                        log("first read: $got of $frameBytes bytes; head ${frame.take(16).joinToString(" ") { "%02x".format(it) }}")
-                        if (diagnostics && !eof) runCatching { dumpLuma(frame, w, h, bps, mode.label) }
-                            .onFailure { log("dump failed: ${describe(it)}") }
-                    }
                     val ptsUs = pts(frames, spec.fps)
-                    if (writer != null) {
-                        if (eof) { codec.signalEndOfInputStream(); break }
-                        val img = writer.dequeueInputImage()
-                        if (frames == 0L) logImage(img)
-                        fill(img, frame, w, h, bps)
-                        img.timestamp = ptsUs * 1000
-                        writer.queueInputImage(img)
-                    } else {
-                        var idx: Int
-                        do {
-                            if (cancelled) throw Cancelled()
-                            idx = codec.dequeueInputBuffer(20_000)
-                        } while (idx < 0)
-                        if (eof) {
-                            codec.queueInputBuffer(idx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
-                            break
-                        }
-                        if (mode == Mode.BUFFER10) {
-                            val buf = codec.getInputBuffer(idx)!!
-                            val size = fillLinear(buf, codec.inputFormat, frame, w, h, bps)
-                            codec.queueInputBuffer(idx, 0, size, ptsUs, 0)
-                        } else {
-                            val capacity = codec.getInputBuffer(idx)!!.capacity()
-                            val img = codec.getInputImage(idx) ?: error("Encoder gives no input image")
-                            if (frames == 0L) logImage(img)
-                            fill(img, frame, w, h, bps)
-                            codec.queueInputBuffer(idx, 0, capacity, ptsUs, 0)
-                        }
+                    var idx: Int
+                    do {
+                        if (cancelled) throw Cancelled()
+                        idx = codec.dequeueInputBuffer(20_000)
+                    } while (idx < 0)
+                    if (eof) {
+                        codec.queueInputBuffer(idx, 0, 0, ptsUs, MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+                        break
                     }
+                    val capacity = codec.getInputBuffer(idx)!!.capacity()
+                    val img = codec.getInputImage(idx) ?: error("Encoder gives no input image")
+                    if (frames == 0L) logImage(img)
+                    fill(img, frame, w, h, bps)
+                    codec.queueInputBuffer(idx, 0, capacity, ptsUs, 0)
                     frames++
+                    if (frames % 25 == 0L) coolDown(onPaused)
                     if (frames % 10 == 0L) {
                         val secs = (System.nanoTime() - started) / 1e9
                         onProgress((frames / totalFrames).toFloat().coerceIn(0f, 1f), (frames / secs).toFloat())
@@ -264,7 +221,6 @@ class Engine(
             done.await()
             FFmpegKitConfig.closeFFmpegPipe(pipe)
             runCatching { codec.stop() }; codec.release()
-            writer?.close()
             runCatching { muxer.stop() }; muxer.release()
         }
         if (cancelled) throw Cancelled()
@@ -275,46 +231,24 @@ class Engine(
         log("encoded $frames frames")
     }
 
-    /** Test only: saves the raw frame's luma, 1/4 size, as Pictures/Transcodr/frame0_<mode>.png. */
-    private fun dumpLuma(src: ByteArray, w: Int, h: Int, bps: Int, label: String) {
-        val sw = w / 4; val sh = h / 4
-        val px = IntArray(sw * sh)
-        for (y in 0 until sh) for (x in 0 until sw) {
-            val i = ((y * 4) * w + x * 4) * bps + (bps - 1) // high byte of the sample
-            val v = src[i].toInt() and 0xff
-            px[y * sw + x] = (0xff shl 24) or (v shl 16) or (v shl 8) or v
-        }
-        val bmp = android.graphics.Bitmap.createBitmap(px, sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
-        val values = android.content.ContentValues().apply {
-            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "frame0_$label.png")
-            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
-            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Transcodr")
-        }
-        val uri = context.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
-        context.contentResolver.openOutputStream(uri)!!.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
-        log("saved frame0_$label.png")
-    }
-
     private fun logImage(img: Image) = log("input image fmt ${img.format} ${img.width}×${img.height} " +
         img.planes.joinToString { "row ${it.rowStride} px ${it.pixelStride} cap ${it.buffer.capacity()}" })
 
     /**
-     * Classic ByteBuffer layout: Y rows at stride, UV plane starting at
-     * stride × slice-height. Returns the byte count to queue.
+     * Thermal pause: at SEVERE the phone throttles hard and gets uncomfortably hot.
+     * Stop feeding frames (FFmpeg then blocks on the full pipe) until it is back
+     * at LIGHT or cooler, checking every 5 s.
      */
-    private fun fillLinear(buf: java.nio.ByteBuffer, f: MediaFormat, src: ByteArray, w: Int, h: Int, bps: Int): Int {
-        val stride = f.getIntegerOr(MediaFormat.KEY_STRIDE, w * bps)
-        val slice = f.getIntegerOr(MediaFormat.KEY_SLICE_HEIGHT, h)
-        val row = w * bps
-        buf.clear()
-        for (r in 0 until h) { buf.position(r * stride); buf.put(src, r * row, row) }
-        val uvStart = stride * slice
-        for (r in 0 until h / 2) { buf.position(uvStart + r * stride); buf.put(src, w * h * bps + r * row, row) }
-        return uvStart + stride * (h / 2)
+    private fun coolDown(onPaused: (Boolean) -> Unit) {
+        val pm = context.getSystemService(PowerManager::class.java)
+        if (pm.currentThermalStatus < PowerManager.THERMAL_STATUS_SEVERE) return
+        log("thermal status ${pm.currentThermalStatus}: pausing")
+        onPaused(true)
+        val since = System.nanoTime()
+        while (!cancelled && pm.currentThermalStatus > PowerManager.THERMAL_STATUS_LIGHT) Thread.sleep(5000)
+        log("resumed after ${(System.nanoTime() - since) / 1_000_000_000} s")
+        onPaused(false)
     }
-
-    private fun MediaFormat.getIntegerOr(key: String, def: Int) =
-        if (containsKey(key)) getInteger(key).takeIf { it > 0 } ?: def else def
 
     private fun pts(frame: Long, fps: Double) = (frame * 1_000_000.0 / fps).toLong()
 

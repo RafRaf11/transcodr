@@ -1,21 +1,35 @@
 # Transcodr
 
-Sideloaded Android app that converts Sony a6700 video clips (XAVC S H.264
-10-bit 4:2:2, XAVC HS H.265 4:2:2) into files the phone can play and share.
+Android app that converts Sony a6700 clips (XAVC S H.264 10-bit 4:2:2,
+XAVC HS H.265 4:2:2) into files a phone can play and share.
 
 Phones like the Galaxy S23 have no hardware decoder for 4:2:2 video, so the
 gallery, WhatsApp and most editors can't open these clips. Transcodr decodes
-them in software with FFmpeg and re-encodes to H.265 4:2:0 using the phone's
-hardware encoder.
+them in software with FFmpeg and encodes with the phone's hardware encoder.
 
-- Share clips into the app from the gallery or the Sony Creators' App, or pick them.
-- Shows codec, bit depth, chroma, resolution, fps, duration and size, and
-  whether a clip needs converting at all.
-- Runs in the background with progress and cancel; results land in
-  `Movies/Transcodr` with the original recording date.
+## Presets
 
-Status: v0.1 (phone preset, 8-bit). 10-bit output and a WhatsApp preset are
-next; see [PLAN.md](PLAN.md).
+| Preset | Output | Use |
+|---|---|---|
+| H.265 10-bit 4K | original resolution and frame rate | gallery, full quality |
+| H.265 10-bit 1080p | 1080p, original frame rate | gallery, about a third of the size |
+| H.264 720p | 720p, 25/30 fps, ≤ 2.4 Mbit/s | WhatsApp with HD on: sent unchanged |
+| H.264 1080p | 1080p, up to 50/60 fps, ≤ 1.9 GB | WhatsApp via 📎 → Document |
+
+Settings can switch the chips to use-case names (Phone 4K, Phone 1080p,
+WA 720p, WA 1080p) or replace the presets with a free choice of codec
+(H.265 10-bit / 8-bit, H.264) and resolution (original / 1080p / 720p).
+
+## Features
+
+- Share clips in from the gallery or the Sony Creators' App, or pick them.
+- Shows codec, bit depth, chroma, resolution, frame rate, duration and size,
+  and whether a clip needs converting.
+- Trim start and end with preview frames.
+- Queue of clips, converted in the background with progress and cancel;
+  pauses automatically when the phone gets too hot.
+- Portrait clips stay upright; the recording date is kept.
+- Results land in `Movies/Transcodr`, with a Share button.
 
 ## Build
 
@@ -23,6 +37,10 @@ next; see [PLAN.md](PLAN.md).
 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
+
+Release builds are signed when `local.properties` has
+`signingProperties=/path/to/transcodr.properties` (storeFile, storePassword,
+keyAlias, keyPassword).
 
 ## Licence
 

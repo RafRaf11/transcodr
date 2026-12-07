@@ -27,15 +27,18 @@ in WhatsApp. Plan and milestones: `PLAN.md`.
   (frames stay w×h as probed), give MediaMuxer `setOrientationHint`, and set
   `-display_rotation` in the remux. Auto-rotated frames are h×w and were read
   as garbage (2026-12-07).
-- The **Test** button converts 2 s in four encoder input modes
-  (`Engine.Mode`) and dumps the first raw frame's luma to `Pictures/Transcodr`;
-  all four modes work on the S23 once rotation is right. Default: `IMAGE10`.
+- Encoder input is `getInputImage`: P010 for 10-bit, flexible NV12 for 8-bit.
+  An encoder test (v0.2.2–v0.5) showed Image, linear buffer and Surface
+  (ImageWriter) input all work on the S23 once rotation is right; v1.0 keeps
+  only the Image path.
+- **Thermal pause:** at `THERMAL_STATUS_SEVERE` the engine stops feeding frames
+  until the phone is back at LIGHT (FFmpeg blocks on the full pipe meanwhile).
 - **WhatsApp HD passes a file through untouched** when it is H.264 720p at
   ≤ ~2.4 Mbit/s (verified 2026-12-07: same sample bytes, only re-interleaved).
   At 6 Mbit/s it re-encoded to 2.56 Mbit/s; Standard quality gives 480p
   at 1.4 Mbit/s. Keep `WA_MAX_VIDEO` at WhatsApp's own rate.
-- Every finished job shows a keyframe check, and the Log button copies the run
-  log (`Diag.kt`). After a crash the app shows Android's exit reason.
+- The run log (`Diag.kt`, incl. a keyframe check of each output) can be copied
+  from failed jobs; after a crash the app shows Android's exit reason.
 - Measured on the S23 (2026-12-07): 4K50 H.264 4:2:2 → 10-bit HEVC runs at
   ~9–10 fps, so 31 s of footage takes ~3 min.
 - Output: temp file in `cacheDir`, then a copy into MediaStore
@@ -58,3 +61,15 @@ CI (`.github/workflows/ci.yml`) builds the debug APK on every push and PR.
 
 `main` is protected (CI `build` required, admins too): work on a branch, open a PR,
 wait for CI, and merge once the owner says it works.
+
+## Releases
+
+- **Release key:** `~/.android-keys/transcodr-release.jks`, passwords in
+  `~/.android-keys/transcodr.properties`; `local.properties` points at it via
+  `signingProperties=`. Never commit either. Losing the key means users must
+  uninstall to update.
+- Build `./gradlew :app:assembleRelease`, upload
+  `app/build/outputs/apk/release/app-release.apk` as `transcodr-vX.Y.Z.apk` to a
+  GitHub release. Test builds between releases stay debug-signed pre-releases
+  (installing one over a release needs an uninstall: different key).
+- v1.0.0 (2026-12-07): versionCode 100.
