@@ -1,6 +1,11 @@
 package de.rafael.transcodr
 
+import android.content.ContentValues
 import android.content.Context
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
@@ -60,6 +65,30 @@ object Frames {
         }
         return BitmapFactory.decodeFile(out.path)?.asImageBitmap()
     }
+
+    /**
+     * Full-resolution still at [atSec] into Pictures/Transcodr, dated to that moment
+     * of the recording. Returns the file name, or null on failure.
+     */
+    fun savePhoto(context: Context, job: Job, atSec: Double): String? {
+        val info = job.info ?: return null
+        val tmp = File(context.cacheDir, "photo_${job.id}.jpg")
+        val input = FFmpegKitConfig.getSafParameterForRead(context, job.uri)
+        val s = FFmpegKit.executeWithArguments(Presets.photoArgs(input, atSec, tmp.path).toTypedArray())
+        if (!ReturnCode.isSuccess(s.returnCode) || !tmp.exists()) return null
+        val name = job.name.substringBeforeLast('.') + "_" + formatTime(atSec).replace(':', '-') + ".jpg"
+        val values = ContentValues().apply {
+            put(MediaStore.Images.Media.DISPLAY_NAME, name)
+            put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+            put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Transcodr")
+            info.creationTime?.let { runCatching { java.time.Instant.parse(it).toEpochMilli() }.getOrNull() }
+                ?.let { put(MediaStore.Images.Media.DATE_TAKEN, it + (atSec * 1000).toLong()) }
+        }
+        val uri = context.contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return null
+        context.contentResolver.openOutputStream(uri)!!.use { out -> tmp.inputStream().use { it.copyTo(out) } }
+        tmp.delete()
+        return name
+    }
 }
 
 /** "1:05.3" */
@@ -115,6 +144,26 @@ fun TrimEditor(job: Job, onTrim: (ClosedFloatingPointRange<Double>?) -> Unit, on
             Preview(job.uri, committed.start.toDouble(), info, Modifier.weight(1f))
             // The last frame sits a little before the end time.
             Preview(job.uri, maxOf(0.0, committed.endInclusive - 0.1), info, Modifier.weight(1f))
+        }
+        val context = LocalContext.current
+        val scope = rememberCoroutineScope()
+        var saving by remember { mutableStateOf(false) }
+        fun photo(at: Double) {
+            if (saving) return
+            saving = true
+            scope.launch {
+                val name = withContext(Dispatchers.IO) { runCatching { Frames.savePhoto(context, job, at) }.getOrNull() }
+                saving = false
+                Toast.makeText(context, name?.let { "Saved Pictures/Transcodr/$it" } ?: "Couldn't save the photo", Toast.LENGTH_SHORT).show()
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = { photo(committed.start.toDouble()) }, modifier = Modifier.weight(1f)) {
+                Text(if (saving) "Saving…" else "📷 Start frame", fontSize = 13.sp)
+            }
+            OutlinedButton(onClick = { photo(maxOf(0.0, committed.endInclusive - 0.1)) }, modifier = Modifier.weight(1f)) {
+                Text(if (saving) "Saving…" else "📷 End frame", fontSize = 13.sp)
+            }
         }
         Row {
             TextButton(onClick = { commit(0f..dur) }) { Text("Reset") }

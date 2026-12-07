@@ -141,11 +141,41 @@ object Presets {
     }
 
     /** Video filter: scale and frame-rate reduction when the output differs from the source. */
-    fun filter(info: ClipInfo, spec: OutputSpec, pixFmt: String): String = buildList {
+    /**
+     * [info] is the clip as it will be after [pre] (crop etc.), so scale/fps compare against that.
+     * [post] runs on the scaled frames (colour LUT).
+     */
+    fun filter(info: ClipInfo, spec: OutputSpec, pixFmt: String, pre: List<String> = emptyList(), post: List<String> = emptyList()): String = buildList {
+        addAll(pre)
         if (spec.width != info.width || spec.height != info.height) add("scale=${spec.width}:${spec.height}:flags=lanczos")
         if (spec.fps < info.fps - 0.01) add("fps=" + String.format(Locale.ROOT, "%.6f", spec.fps))
+        addAll(post)
         add("format=$pixFmt")
     }.joinToString(",")
+
+    /** Colour fix after scaling: to 16-bit RGB, through the LUT, back to Rec.709 limited-range YUV. */
+    fun lutFilters(lut: String) = listOf(
+        "format=rgb48le", "lut3d=file=$lut:interp=tetrahedral",
+        "scale=out_color_matrix=bt709:out_range=tv",
+    )
+
+    /** Pass 1 of stabilisation: analyse motion into [trf]. */
+    fun stabDetectArgs(input: String, trf: String, limitSec: Double?, startSec: Double) = buildList {
+        addAll(listOf("-hide_banner", "-y", "-noautorotate"))
+        seek(startSec)
+        addAll(listOf("-i", input))
+        limitSec?.let { addAll(listOf("-t", it.toString())) }
+        addAll(listOf("-map", "0:v:0", "-an", "-vf", "vidstabdetect=shakiness=6:accuracy=9:result=$trf", "-f", "null", "-"))
+    }
+
+    fun stabTransform(trf: String) = "vidstabtransform=input=$trf:smoothing=20:optzoom=1:interpol=bicubic"
+
+    /** Full-resolution still, upright, best JPEG quality. */
+    fun photoArgs(input: String, atSec: Double, output: String) = buildList {
+        addAll(listOf("-hide_banner", "-y"))
+        seek(atSec)
+        addAll(listOf("-i", input, "-map", "0:v:0", "-frames:v", "1", "-q:v", "1", output))
+    }
 
     /** Software decode of the first video stream into raw frames for MediaCodec. */
     fun decodeArgs(input: String, pipe: String, filter: String, pixFmt: String, limitSec: Double? = null, startSec: Double = 0.0) = buildList {

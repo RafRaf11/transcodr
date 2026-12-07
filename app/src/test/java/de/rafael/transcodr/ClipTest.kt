@@ -182,4 +182,48 @@ class ClipTest {
         assertEquals(720, c.height); assertEquals(3_600_000L, c.videoBitrate) // 6 M × 0.6
         assertEquals("h264_1080p", Custom(Codec.AVC, Resolution.P1080).suffix)
     }
+
+    @Test fun slog3Grey() {
+        // S-Log3 18 % grey is code 420 → 0.18 linear; mid grey lands around 0.4 in Rec.709.
+        val v = (420.0 - 64) / 876
+        assertEquals(0.18, Luts.slog3ToLinear(v), 1e-6)
+        val out = Luts.map(ColorFix.SLOG3, v, v, v)
+        assertTrue(out[0] in 0.3..0.55)
+        assertEquals(out[0], out[1], 1e-6) // neutral stays neutral
+    }
+
+    @Test fun hlgWhiteAndBlack() {
+        val white = Luts.map(ColorFix.HLG, 0.75, 0.75, 0.75)
+        assertTrue(white[0] > 0.85 && white[0] <= 1.0)
+        assertEquals(0.0, Luts.map(ColorFix.HLG, 0.0, 0.0, 0.0)[0], 1e-9)
+    }
+
+    @Test fun crop916() {
+        val info = clip("h264", "yuv422p10le")
+        assertTrue(Effects.canCrop(info))
+        assertEquals(1216, Effects.cropWidth(info))
+        assertEquals("crop=1216:2160:0:0", Effects.cropFilter(info, 0f))
+        assertEquals("crop=1216:2160:2624:0", Effects.cropFilter(info, 1f))
+        assertFalse(Effects.canCrop(info.copy(rotation = 90)))
+    }
+
+    @Test fun slowMoFactors() {
+        assertEquals(listOf(2, 4), Effects.slowMoFactors(100.0))
+        assertEquals(listOf(2), Effects.slowMoFactors(50.0))
+        assertEquals(emptyList<Int>(), Effects.slowMoFactors(25.0))
+    }
+
+    @Test fun effectiveInfoAppliesEffects() {
+        val e = Effects(crop916 = 0.5f, slowMo = 4).applyTo(clip("h264", "yuv422p10le", fps = 100.0), 60.0)
+        assertEquals(1216, e.width); assertEquals(25.0, e.fps, 1e-9); assertEquals(240.0, e.durationSec, 1e-9)
+        assertEquals(null, e.audioCodec)
+    }
+
+    @Test fun filterOrder() {
+        val info = clip("h264", "yuv422p10le")
+        val f = Presets.filter(info, Presets.spec(Preset.PHONE_1080, info), "p010le",
+            pre = listOf("vidstabtransform=x", "crop=a"), post = Presets.lutFilters("/l.cube"))
+        assertTrue(f.startsWith("vidstabtransform=x,crop=a,scale=1920:1080"))
+        assertTrue(f.endsWith("lut3d=file=/l.cube:interp=tetrahedral,scale=out_color_matrix=bt709:out_range=tv,format=p010le"))
+    }
 }

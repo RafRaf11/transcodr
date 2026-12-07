@@ -27,9 +27,13 @@ import java.time.Instant
  */
 class TranscodeService : Service() {
 
-    @Volatile private var worker: Thread? = null
-    @Volatile private var currentEngine: Engine? = null
-    @Volatile private var currentJobId: Long = -1
+    /**
+     * One worker: two conversions at once (tried in v1.1.0-rc1) made the phone
+     * sluggish, since FFmpeg's software decode already uses most cores.
+     */
+    private val workers = java.util.concurrent.atomic.AtomicInteger(0)
+    private val engines = java.util.concurrent.ConcurrentHashMap<Long, Engine>()
+    private val autoDone = java.util.concurrent.atomic.AtomicInteger(0)
     private lateinit var wakeLock: PowerManager.WakeLock
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -58,43 +62,63 @@ class TranscodeService : Service() {
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         startForeground(NOTIF_ID, notification("Starting…", null, -1), type)
         Diag.log("startForeground ok (type $type)")
-        if (worker == null) {
-            worker = Thread(::loop, "transcode").also { it.start() }
+        val want = 1
+        while (true) {
+            val n = workers.get()
+            if (n >= want || Jobs.nextQueued() == null && n > 0) break
+            if (workers.compareAndSet(n, n + 1)) Thread(::loop, "transcode-${n + 1}").start()
         }
         return START_NOT_STICKY
     }
 
     private fun cancel(id: Long) {
         val job = Jobs.get(id) ?: return
-        if (id == currentJobId) {
-            currentEngine?.cancel()
+        val engine = engines[id]
+        if (engine != null) {
+            engine.cancel()
         } else if (job.state == JobState.Queued) {
             Jobs.setState(id, JobState.Cancelled)
         }
     }
 
     private fun loop() {
-        wakeLock.acquire(6 * 60 * 60 * 1000L)
+        synchronized(wakeLock) { if (!wakeLock.isHeld) wakeLock.acquire(6 * 60 * 60 * 1000L) }
         try {
             while (true) {
-                val job = Jobs.nextQueued() ?: break
+                val job = Jobs.claimNext() ?: break
                 runJob(job)
             }
         } finally {
-            if (wakeLock.isHeld) wakeLock.release()
-            Diag.log("queue empty, stopping")
-            Diag.endRun()
-            worker = null
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (workers.decrementAndGet() == 0) {
+                synchronized(wakeLock) { if (wakeLock.isHeld) wakeLock.release() }
+                Diag.log("queue empty, stopping")
+                Diag.endRun()
+                val n = autoDone.getAndSet(0)
+                if (n > 0) notifyAutoDone(n)
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+            }
         }
+    }
+
+    /** Auto mode: one notification when its conversions are finished. */
+    private fun notifyAutoDone(n: Int) {
+        val open = PendingIntent.getActivity(
+            this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(DONE_CHANNEL, "Finished conversions", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.notify(DONE_ID, Notification.Builder(this, DONE_CHANNEL)
+            .setSmallIcon(R.drawable.ic_launcher_monochrome)
+            .setContentTitle(if (n == 1) "1 clip converted" else "$n clips converted")
+            .setContentText("Saved in Movies/Transcodr")
+            .setContentIntent(open).setAutoCancel(true).build())
     }
 
     private fun runJob(job: Job) {
         val info = job.effectiveInfo ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
-        currentJobId = job.id
         val started = System.currentTimeMillis()
         val work = File(cacheDir, "job_${job.id}").apply { deleteRecursively(); mkdirs() }
+        val source = job.info!!
         val out = File(work, "out.mp4")
         try {
             // Muxed file + final file + gallery copy exist at the same time.
@@ -107,14 +131,22 @@ class TranscodeService : Service() {
                 return
             }
             Jobs.setState(job.id, JobState.Running(0f, 0f, null))
-            Diag.log("job ${job.id} ${job.name}: ${info.summary()} transfer=${info.colorTransfer}")
-            val engine = Engine(this) { Diag.log(it) }
-            currentEngine = engine
+            Diag.log("job ${job.id} ${job.name}: ${source.summary()} transfer=${source.colorTransfer}" +
+                (if (job.effects.any) " effects: ${job.effects.summary()}" else ""))
+            val engine = Engine(this) { Diag.log("[${job.id}] $it") }
+            engines[job.id] = engine
+            // Progress counts decoded source frames (slow motion keeps all of them).
+            val totalFrames = job.sourceSeconds!! * (if (job.effects.slowMo > 1) source.fps else spec.fps)
             var lastNotify = 0L
             var paused = false
             var last = JobState.Running(0f, 0f, null)
-            val used = engine.run(job.uri, info, spec, work, out,
-                limitSec = job.trim?.let { info.durationSec }, startSec = job.trimStart,
+            // 8-bit outputs can't carry HLG: convert to normal colours instead of mislabelling.
+            val autoHlg = source.isHlg && !spec.tenBit && job.effects.color == ColorFix.NONE
+            val fx = if (autoHlg) job.effects.copy(color = ColorFix.HLG) else job.effects
+            val outInfo = if (autoHlg) info.copy(colorTransfer = "bt709") else info
+            val used = engine.run(job.uri, source, outInfo, spec, work, out,
+                limitSec = job.trim?.let { it.endInclusive - it.start }, startSec = job.trimStart,
+                effects = fx, totalFrames = totalFrames.coerceAtLeast(1.0),
                 onPaused = { p ->
                     paused = p
                     last = last.copy(paused = p)
@@ -135,7 +167,9 @@ class TranscodeService : Service() {
             Diag.log("output check: $check")
             val uri = saveToGallery(out, outputName(job.name, job.suffix), info, job.trimStart)
             Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000,
-                used + if (job.custom == null) whatsappNote(job.preset, out.length()) else ""))
+                used + (if (job.effects.any) " · ${job.effects.summary()}" else "") +
+                    if (job.custom == null) whatsappNote(job.preset, out.length()) else ""))
+            if (job.auto) autoDone.incrementAndGet()
         } catch (e: Engine.Cancelled) {
             Diag.log("job cancelled")
             Jobs.setState(job.id, JobState.Cancelled)
@@ -144,8 +178,7 @@ class TranscodeService : Service() {
             Jobs.setState(job.id, JobState.Failed(describe(e)))
         } finally {
             work.deleteRecursively()
-            currentEngine = null
-            currentJobId = -1
+            engines.remove(job.id)
         }
     }
 
@@ -222,6 +255,8 @@ class TranscodeService : Service() {
     companion object {
         private const val CHANNEL = "progress"
         private const val NOTIF_ID = 1
+        private const val DONE_ID = 2
+        private const val DONE_CHANNEL = "done"
         const val ACTION_CANCEL = "de.rafael.transcodr.CANCEL"
         const val EXTRA_JOB = "job"
 

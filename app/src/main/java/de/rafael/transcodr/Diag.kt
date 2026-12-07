@@ -24,6 +24,8 @@ object Diag {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             log("UNCAUGHT on ${t.name}: ${stack(e)}")
+            // Any crash (not only during a conversion) is reported on the next start.
+            prefs.edit().putBoolean("open", true).commit()
             previous?.uncaughtException(t, e)
         }
     }
