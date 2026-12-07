@@ -84,8 +84,17 @@ class MainActivity : ComponentActivity() {
             ) {
                 val jobs by Jobs.all.collectAsState()
                 var report by remember { mutableStateOf(crash) }
+                val prefs = remember { getSharedPreferences("ui", MODE_PRIVATE) }
+                var preset by remember {
+                    mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
+                }
+                fun wanted(j: Job) = j.state == JobState.Ready && j.info != null &&
+                    (preset == Preset.WHATSAPP || j.info.playsOnPhone == false)
                 Screen(
                     jobs = jobs,
+                    preset = preset,
+                    onPreset = { preset = it; prefs.edit().putString("preset", it.name).apply() },
+                    pending = jobs.count(::wanted),
                     crashReport = report,
                     onCopyReport = {
                         getSystemService(ClipboardManager::class.java)
@@ -94,7 +103,7 @@ class MainActivity : ComponentActivity() {
                     onDismissReport = { report = null },
                     onAdd = { pick.launch(arrayOf("video/*")) },
                     onConvert = { id ->
-                        Jobs.update(id) { it.copy(test = false, state = JobState.Queued) }
+                        Jobs.update(id) { it.copy(test = false, preset = preset, state = JobState.Queued) }
                         TranscodeService.start(this)
                     },
                     onTest = { id ->
@@ -102,8 +111,8 @@ class MainActivity : ComponentActivity() {
                         TranscodeService.start(this)
                     },
                     onConvertAll = {
-                        jobs.filter { it.state == JobState.Ready && it.info?.playsOnPhone == false }
-                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, state = JobState.Queued) } }
+                        jobs.filter(::wanted)
+                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, preset = preset, state = JobState.Queued) } }
                         TranscodeService.start(this)
                     },
                     onCancel = { job ->
@@ -168,6 +177,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Screen(
     jobs: List<Job>,
+    preset: Preset,
+    onPreset: (Preset) -> Unit,
+    pending: Int,
     crashReport: String?,
     onCopyReport: () -> Unit,
     onDismissReport: () -> Unit,
@@ -186,11 +198,15 @@ private fun Screen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Phone preset · H.265 10-bit 4:2:0, same resolution and frame rate",
-            color = Teal, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Preset.entries.forEach { p ->
+                if (p == preset) Button(onClick = { onPreset(p) }) { Text(p.label) }
+                else OutlinedButton(onClick = { onPreset(p) }) { Text(p.label) }
+            }
+        }
+        Text(preset.description, color = Teal, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onAdd) { Text("Add clips") }
-            val pending = jobs.count { it.state == JobState.Ready && it.info?.playsOnPhone == false }
             if (pending > 1) OutlinedButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
         }
         crashReport?.let { r ->
@@ -214,7 +230,7 @@ private fun Screen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs, key = { it.id }) { job ->
-                JobCard(job, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
+                JobCard(job, preset, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
             }
         }
     }
@@ -223,6 +239,7 @@ private fun Screen(
 @Composable
 private fun JobCard(
     job: Job,
+    preset: Preset,
     onConvert: (Long) -> Unit,
     onTest: (Long) -> Unit,
     onCancel: (Job) -> Unit,
@@ -241,7 +258,15 @@ private fun JobCard(
             job.info?.let { info ->
                 Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
                 info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
-                if (job.state == JobState.Ready) {
+                if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
+                    Text(job.preset.label, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+                }
+                if (job.state == JobState.Ready && preset == Preset.WHATSAPP) {
+                    val spec = Presets.spec(preset, info)
+                    Text("→ ${spec.width}×${spec.height} @ ${formatFps(Math.round(spec.fps * 100) / 100.0)} fps, " +
+                        "${spec.videoBitrate / 1000} kbit/s", color = Teal, fontSize = 13.sp)
+                    spec.warning?.let { Text(it, color = Amber, fontSize = 13.sp) }
+                } else if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
                     else Text("Needs conversion: no hardware decoder for this", color = Amber, fontSize = 13.sp)
                 }

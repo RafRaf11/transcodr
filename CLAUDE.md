@@ -30,6 +30,10 @@ in WhatsApp. Plan and milestones: `PLAN.md`.
 - The **Test** button converts 2 s in four encoder input modes
   (`Engine.Mode`) and dumps the first raw frame's luma to `Pictures/Transcodr`;
   all four modes work on the S23 once rotation is right. Default: `IMAGE10`.
+- **WhatsApp HD passes a file through untouched** when it is H.264 720p at
+  ≤ ~2.4 Mbit/s (verified 2026-12-07: same sample bytes, only re-interleaved).
+  At 6 Mbit/s it re-encoded to 2.56 Mbit/s; Standard quality gives 480p
+  at 1.4 Mbit/s. Keep `WA_MAX_VIDEO` at WhatsApp's own rate.
 - Every finished job shows a keyframe check, and the Log button copies the run
   log (`Diag.kt`). After a crash the app shows Android's exit reason.
 - Measured on the S23 (2026-12-07): 4K50 H.264 4:2:2 → 10-bit HEVC runs at

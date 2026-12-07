@@ -35,7 +35,7 @@ class ClipTest {
     }
 
     @Test fun decodeArgsWriteRawFramesToPipe() {
-        val a = Presets.decodeArgs("in", "/pipe", "p010le")
+        val a = Presets.decodeArgs("in", "/pipe", "format=p010le", "p010le")
         assertEquals("/pipe", a.last())
         assertEquals("rawvideo", a[a.indexOf("-f") + 1])
         assertEquals("p010le", a[a.indexOf("-pix_fmt") + 1])
@@ -80,7 +80,7 @@ class ClipTest {
     }
 
     @Test fun decodeKeepsStoredOrientation() {
-        val a = Presets.decodeArgs("in", "/pipe", "p010le")
+        val a = Presets.decodeArgs("in", "/pipe", "format=p010le", "p010le")
         assertTrue(a.indexOf("-noautorotate") < a.indexOf("-i"))
     }
 
@@ -88,5 +88,49 @@ class ClipTest {
         val a = Presets.remuxArgs("v.mp4", null, "src", "o.mp4", rotation = 90)
         assertEquals("270", a[a.indexOf("-display_rotation:v:0") + 1])
         assertTrue(a.indexOf("-display_rotation:v:0") < a.indexOf("v.mp4"))
+    }
+
+    @Test fun whatsappSpecFor4k50() {
+        val spec = Presets.spec(Preset.WHATSAPP, clip("h264", "yuv422p10le", fps = 50.0))
+        assertEquals(1280, spec.width); assertEquals(720, spec.height)
+        assertEquals(25.0, spec.fps, 1e-9)
+        assertFalse(spec.tenBit)
+        assertEquals(null, spec.warning) // 60 s clip fits
+    }
+
+    @Test fun whatsappKeepsPortraitStorageAndEvenSizes() {
+        assertEquals(1280 to 720, Presets.fitShortSide(3840, 2160, 720))
+        assertEquals(720 to 1280, Presets.fitShortSide(2160, 3840, 720))
+        assertEquals(640 to 360, Presets.fitShortSide(640, 360, 720)) // never upscale
+    }
+
+    @Test fun frameRates() {
+        assertEquals(25.0, Presets.reducedFps(50.0), 1e-9)
+        assertEquals(25.0, Presets.reducedFps(100.0), 1e-9)
+        assertEquals(29.97, Presets.reducedFps(59.94), 1e-9)
+        assertEquals(25.0, Presets.reducedFps(25.0), 1e-9)
+    }
+
+    @Test fun whatsappBitrateFitsBudget() {
+        // 5 min: total must stay under 95 MB.
+        val v = Presets.whatsappVideoBitrate(300.0)
+        assertTrue((v + 128_000) / 8.0 * 300 <= Presets.WHATSAPP_BUDGET_BYTES)
+        assertEquals(2_400_000L, Presets.whatsappVideoBitrate(30.0)) // short clips capped
+    }
+
+    @Test fun whatsappWarnsWhenTooLong() {
+        val long = clip("h264", "yuv422p10le", fps = 50.0).copy(durationSec = 1200.0)
+        assertTrue(Presets.spec(Preset.WHATSAPP, long).warning != null)
+    }
+
+    @Test fun filterScalesAndDropsFrames() {
+        val info = clip("h264", "yuv422p10le", fps = 50.0)
+        val f = Presets.filter(info, Presets.spec(Preset.WHATSAPP, info), "nv12")
+        assertEquals("scale=1280:720:flags=lanczos,fps=25.000000,format=nv12", f)
+        assertEquals("format=p010le", Presets.filter(info, Presets.spec(Preset.PHONE, info), "p010le"))
+    }
+
+    @Test fun remuxTagsHvc1OnlyForHevc() {
+        assertFalse(Presets.remuxArgs("v", null, "s", "o", hevc = false).contains("hvc1"))
     }
 }
