@@ -83,4 +83,10 @@ wait for CI, and merge once the owner says it works.
   `app/build/outputs/apk/release/app-release.apk` as `transcodr-vX.Y.Z.apk` to a
   GitHub release. **Test builds are release-signed too** (pre-releases), so the
   owner can install them over the release without uninstalling.
-- v1.0.0 (2026-12-07): versionCode 100. v1.1.0: versionCode 110.
+- v1.0.0 (2026-12-07): versionCode 100. v1.1.0: versionCode 110. v1.1.1: 111.
+- **Release builds use R8** (`isMinifyEnabled`, `isShrinkResources`) and
+  compressed native libs: APK 43.8 → 11.7 MB. `app/proguard-rules.pro` keeps
+  `com.arthenica.**` because libffmpegkit.so calls back into Java by name; any
+  new JNI/reflection use needs a keep rule too. Test the **release** APK, not
+  only debug. A custom FFmpeg build without x264/x265/xvid would save another
+  3–5 MB (not done).
