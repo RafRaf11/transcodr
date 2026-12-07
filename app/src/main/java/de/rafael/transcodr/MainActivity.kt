@@ -371,7 +371,7 @@ private fun Screen(
         crashReport?.let { r ->
             Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("The last conversion crashed", color = Amber, fontWeight = FontWeight.SemiBold)
+                    Text("Transcodr crashed last time", color = Amber, fontWeight = FontWeight.SemiBold)
                     Text(r.lines().take(3).joinToString("\n"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
                     Row {
                         Button(onClick = onCopyReport) { Text("Copy log") }
