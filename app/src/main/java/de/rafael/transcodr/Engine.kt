@@ -200,6 +200,11 @@ class Engine(
                     drainError?.let { throw it }
                     val got = readFully(inp, frame)
                     val eof = got < frameBytes
+                    if (frames == 0L) {
+                        log("first read: $got of $frameBytes bytes; head ${frame.take(16).joinToString(" ") { "%02x".format(it) }}")
+                        if (limitSec != null && !eof) runCatching { dumpLuma(frame, w, h, bps, mode.label) }
+                            .onFailure { log("dump failed: ${describe(it)}") }
+                    }
                     val ptsUs = pts(frames, info.fps)
                     if (writer != null) {
                         if (eof) { codec.signalEndOfInputStream(); break }
@@ -259,6 +264,26 @@ class Engine(
             error("Decoder: " + synchronized(ffLog) { ffLog.joinToString("").lines().filter { it.isNotBlank() }.takeLast(5).joinToString("\n") })
         }
         log("encoded $frames frames")
+    }
+
+    /** Test only: saves the raw frame's luma, 1/4 size, as Pictures/Transcodr/frame0_<mode>.png. */
+    private fun dumpLuma(src: ByteArray, w: Int, h: Int, bps: Int, label: String) {
+        val sw = w / 4; val sh = h / 4
+        val px = IntArray(sw * sh)
+        for (y in 0 until sh) for (x in 0 until sw) {
+            val i = ((y * 4) * w + x * 4) * bps + (bps - 1) // high byte of the sample
+            val v = src[i].toInt() and 0xff
+            px[y * sw + x] = (0xff shl 24) or (v shl 16) or (v shl 8) or v
+        }
+        val bmp = android.graphics.Bitmap.createBitmap(px, sw, sh, android.graphics.Bitmap.Config.ARGB_8888)
+        val values = android.content.ContentValues().apply {
+            put(android.provider.MediaStore.Images.Media.DISPLAY_NAME, "frame0_$label.png")
+            put(android.provider.MediaStore.Images.Media.MIME_TYPE, "image/png")
+            put(android.provider.MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Transcodr")
+        }
+        val uri = context.contentResolver.insert(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)!!
+        context.contentResolver.openOutputStream(uri)!!.use { bmp.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+        log("saved frame0_$label.png")
     }
 
     private fun logImage(img: Image) = log("input image fmt ${img.format} ${img.width}×${img.height} " +
