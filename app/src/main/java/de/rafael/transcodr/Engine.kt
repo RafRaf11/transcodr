@@ -8,7 +8,6 @@ import android.media.MediaCodecInfo
 import android.media.MediaCodecInfo.CodecCapabilities
 import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
-import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMuxer
 import com.arthenica.ffmpegkit.FFmpegKit
@@ -19,15 +18,15 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStream
-import java.nio.ByteBuffer
 import java.util.concurrent.CountDownLatch
 
 /**
  * Engine 2: FFmpeg only decodes (software, so 4:2:2 works) and writes raw
  * P010/NV12 frames into a pipe; Android's own MediaCodec HEVC encoder (Main10
  * when possible) encodes them and MediaMuxer writes the MP4 with proper
- * parameter sets, so players can seek. A final FFmpeg stream copy adds the
- * source metadata (creation date) and moves the index to the front.
+ * parameter sets, so players can seek. A final FFmpeg stream copy joins that
+ * video with FFmpeg's AAC audio, adds the source metadata (creation date) and
+ * moves the index to the front. (FFmpeg refused MediaMuxer's AAC track.)
  *
  * FFmpeg's hevc_mediacodec (Engine 1) was dropped: it put VPS/SPS/PPS only in
  * the first frame, and the gallery froze after every seek.
@@ -66,16 +65,16 @@ class Engine(
                 ?: pickEncoder(info.width, info.height, tenBit = false)
                 ?: error("No hardware HEVC encoder for ${info.width}×${info.height}")
             val used = try {
-                encode(input, info, picked, audio.takeIf { it.exists() }, muxed, onProgress)
+                encode(input, info, picked, muxed, onProgress)
             } catch (e: Cancelled) {
                 throw e
             } catch (e: Exception) {
                 if (!picked.tenBit) throw e
                 log("10-bit encode failed (${describe(e)}), retrying in 8-bit")
                 val eight = pickEncoder(info.width, info.height, tenBit = false) ?: throw e
-                encode(input, info, eight, audio.takeIf { it.exists() }, muxed, onProgress)
+                encode(input, info, eight, muxed, onProgress)
             }
-            ffmpeg(Presets.remuxArgs(muxed.path, saf(input), out.path), "remux")
+            ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path), "remux")
             return used + if (hdr) " HLG" else ""
         } finally {
             audio.delete(); muxed.delete()
@@ -105,7 +104,7 @@ class Engine(
     }
 
     private fun encode(
-        input: Uri, info: ClipInfo, enc: Picked, audio: File?, muxedFile: File,
+        input: Uri, info: ClipInfo, enc: Picked, muxedFile: File,
         onProgress: (Float, Float) -> Unit,
     ): String {
         val w = info.width; val h = info.height
@@ -136,28 +135,9 @@ class Engine(
         codec.start()
 
         val muxer = MediaMuxer(muxedFile.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-        val audioSrc = audio?.let { a ->
-            MediaExtractor().apply { setDataSource(a.path); selectTrack(0) }
-        }
         var videoTrack = -1
-        var audioTrack = -1
         var muxing = false
-        val audioBuf = ByteBuffer.allocate(256 * 1024)
-        val audioInfo = MediaCodec.BufferInfo()
         val outInfo = MediaCodec.BufferInfo()
-
-        fun writeAudioUntil(ptsUs: Long) {
-            val ex = audioSrc ?: return
-            while (true) {
-                val t = ex.sampleTime
-                if (t < 0 || t > ptsUs) return
-                val n = ex.readSampleData(audioBuf, 0)
-                if (n < 0) return
-                audioInfo.set(0, n, t, if (ex.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC != 0) MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
-                muxer.writeSampleData(audioTrack, audioBuf, audioInfo)
-                ex.advance()
-            }
-        }
 
         var sawEos = false
         fun drain(timeoutUs: Long) {
@@ -167,14 +147,12 @@ class Engine(
                     idx == MediaCodec.INFO_TRY_AGAIN_LATER -> return
                     idx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                         videoTrack = muxer.addTrack(codec.outputFormat)
-                        audioSrc?.let { audioTrack = muxer.addTrack(it.getTrackFormat(0)) }
                         muxer.start(); muxing = true
                     }
                     idx >= 0 -> {
                         val buf = codec.getOutputBuffer(idx)!!
                         val config = outInfo.flags and MediaCodec.BUFFER_FLAG_CODEC_CONFIG != 0
                         if (!config && outInfo.size > 0 && muxing) {
-                            writeAudioUntil(outInfo.presentationTimeUs)
                             muxer.writeSampleData(videoTrack, buf, outInfo)
                         }
                         codec.releaseOutputBuffer(idx, false)
@@ -230,7 +208,6 @@ class Engine(
                 }
             }
             while (!sawEos) drain(10_000)
-            writeAudioUntil(Long.MAX_VALUE)
             ok = true
         } finally {
             // Stop FFmpeg before it writes into a pipe nobody reads any more.
@@ -239,7 +216,6 @@ class Engine(
             FFmpegKitConfig.closeFFmpegPipe(pipe)
             runCatching { codec.stop() }; codec.release()
             runCatching { if (muxing) muxer.stop() }; muxer.release()
-            audioSrc?.release()
         }
         if (cancelled) throw Cancelled()
         val rc = session?.returnCode

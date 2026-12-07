@@ -41,11 +41,15 @@ class ClipTest {
         assertEquals("p010le", a[a.indexOf("-pix_fmt") + 1])
     }
 
-    @Test fun remuxCopiesAndTakesMetadataFromSource() {
-        val a = Presets.remuxArgs("m.mp4", "src", "o.mp4")
+    @Test fun remuxJoinsVideoAudioAndSourceMetadata() {
+        val a = Presets.remuxArgs("v.mp4", "a.m4a", "src", "o.mp4")
         assertEquals("copy", a[a.indexOf("-c") + 1])
-        assertEquals("1", a[a.indexOf("-map_metadata") + 1])
+        assertEquals("2", a[a.indexOf("-map_metadata") + 1])
+        assertTrue(a.containsAll(listOf("0:v:0", "1:a:0")))
         assertEquals("o.mp4", a.last())
+        val noAudio = Presets.remuxArgs("v.mp4", null, "src", "o.mp4")
+        assertEquals("1", noAudio[noAudio.indexOf("-map_metadata") + 1])
+        assertFalse(noAudio.contains("1:a:0"))
     }
 
     @Test fun hlgDetected() {

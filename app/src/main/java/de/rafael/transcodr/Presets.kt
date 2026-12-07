@@ -30,10 +30,14 @@ object Presets {
         "-vf", "format=$pixFmt", "-f", "rawvideo", "-pix_fmt", pixFmt, pipe,
     )
 
-    /** Stream copy: MediaMuxer's file plus the source's metadata, index at the front. */
-    fun remuxArgs(muxed: String, source: String, output: String) = listOf(
-        "-hide_banner", "-y", "-i", muxed, "-i", source,
-        "-map", "0", "-c", "copy", "-map_metadata", "1",
-        "-tag:v", "hvc1", "-movflags", "+faststart+use_metadata_tags", output,
-    )
+    /** Stream copy: MediaMuxer's video + FFmpeg's AAC + the source's metadata, index at the front. */
+    fun remuxArgs(video: String, audio: String?, source: String, output: String): List<String> = buildList {
+        addAll(listOf("-hide_banner", "-y", "-i", video))
+        if (audio != null) addAll(listOf("-i", audio))
+        addAll(listOf("-i", source))
+        addAll(listOf("-map", "0:v:0"))
+        if (audio != null) addAll(listOf("-map", "1:a:0"))
+        addAll(listOf("-c", "copy", "-map_metadata", if (audio != null) "2" else "1"))
+        addAll(listOf("-tag:v", "hvc1", "-movflags", "+faststart+use_metadata_tags", output))
+    }
 }
