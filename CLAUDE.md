@@ -29,3 +29,8 @@ in WhatsApp. Plan and milestones: `PLAN.md`.
 
 `JAVA_HOME=~/tools/jdk17 ANDROID_HOME=~/tools/android-sdk ./gradlew :app:testDebugUnitTest :app:assembleDebug`
 CI (`.github/workflows/ci.yml`) builds the debug APK on every push and PR.
+
+## Workflow
+
+`main` is protected (CI `build` required, admins too): work on a branch, open a PR,
+wait for CI, and merge once the owner says it works.
