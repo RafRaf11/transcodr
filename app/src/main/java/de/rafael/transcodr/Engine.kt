@@ -78,7 +78,7 @@ class Engine(
             val enc = pickEncoder(info.width, info.height, mode.tenBit)
                 ?: error("No hardware HEVC encoder for ${info.width}×${info.height} (${mode.label})")
             encode(input, info, enc, mode, limitSec, muxed, onProgress)
-            ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path), "remux")
+            ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path, info.rotation), "remux")
             return (if (mode.tenBit) "H.265 10-bit" else "H.265 8-bit") + if (info.isHlg) " HLG" else ""
         } finally {
             audio.delete(); muxed.delete()
@@ -115,7 +115,7 @@ class Engine(
         val frameBytes = w * h * bps * 3 / 2
         val seconds = limitSec?.let { minOf(it, info.durationSec) } ?: info.durationSec
         val totalFrames = (info.fps * seconds).coerceAtLeast(1.0)
-        log("encoder $encName, mode ${mode.label}, frame $frameBytes B")
+        log("encoder $encName, mode ${mode.label}, frame $frameBytes B, rotation ${info.rotation}")
 
         val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, when (mode) {
@@ -152,6 +152,7 @@ class Engine(
 
         // Output side on its own thread: with a Surface the input side can block.
         val muxer = MediaMuxer(muxedFile.path, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+        if (info.rotation != 0) muxer.setOrientationHint(info.rotation)
         var drainError: Throwable? = null
         val drainer = Thread({
             try {

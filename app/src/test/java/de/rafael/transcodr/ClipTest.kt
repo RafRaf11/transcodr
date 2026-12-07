@@ -71,4 +71,22 @@ class ClipTest {
         val k = KeyframeStats.parse(csv, 3.0)
         assertEquals(4, k.packets); assertEquals(2, k.keyframes); assertEquals(2.0, k.maxGapSec, 1e-9)
     }
+
+    @Test fun rotation() {
+        assertEquals(90, clockwiseRotation(-90.0))
+        assertEquals(270, clockwiseRotation(90.0))
+        assertEquals(180, clockwiseRotation(180.0))
+        assertEquals(0, clockwiseRotation(null))
+    }
+
+    @Test fun decodeKeepsStoredOrientation() {
+        val a = Presets.decodeArgs("in", "/pipe", "p010le")
+        assertTrue(a.indexOf("-noautorotate") < a.indexOf("-i"))
+    }
+
+    @Test fun remuxSetsRotationOnVideoInput() {
+        val a = Presets.remuxArgs("v.mp4", null, "src", "o.mp4", rotation = 90)
+        assertEquals("270", a[a.indexOf("-display_rotation:v:0") + 1])
+        assertTrue(a.indexOf("-display_rotation:v:0") < a.indexOf("v.mp4"))
+    }
 }

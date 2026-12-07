@@ -240,7 +240,7 @@ private fun JobCard(
             Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
             job.info?.let { info ->
                 Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
-                info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
+                info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
                 if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
                     else Text("Needs conversion: no hardware decoder for this", color = Amber, fontSize = 13.sp)

@@ -13,6 +13,8 @@ data class ClipInfo(
     val audioCodec: String?,
     val creationTime: String?,   // ISO 8601 from the container, e.g. 2026-11-30T14:02:11.000000Z
     val colorTransfer: String? = null, // "bt709", "arib-std-b67" (HLG), …
+    /** Clockwise display rotation (0/90/180/270) from the display matrix; frames are stored unrotated. */
+    val rotation: Int = 0,
 ) {
     /** Sony's HLG picture profiles; the output keeps BT.2020/HLG tags then. */
     val isHlg: Boolean get() = colorTransfer == "arib-std-b67"
@@ -59,6 +61,13 @@ data class PixelFormat(val chroma: String, val bitDepth: Int) {
             }
         }
     }
+}
+
+/** ffprobe's display-matrix "rotation" is counter-clockwise (-90 = turn 90° clockwise to show). */
+fun clockwiseRotation(ffprobeRotation: Double?): Int {
+    if (ffprobeRotation == null) return 0
+    val cw = Math.round(-ffprobeRotation).toInt()
+    return ((cw % 360) + 360) % 360
 }
 
 fun codecLabel(codec: String) = when (codec) {
