@@ -133,4 +133,28 @@ class ClipTest {
     @Test fun remuxTagsHvc1OnlyForHevc() {
         assertFalse(Presets.remuxArgs("v", null, "s", "o", hevc = false).contains("hvc1"))
     }
+
+    @Test fun phone1080Spec() {
+        val spec = Presets.spec(Preset.PHONE_1080, clip("h264", "yuv422p10le", fps = 50.0))
+        assertEquals(1920, spec.width); assertEquals(1080, spec.height)
+        assertEquals(50.0, spec.fps, 1e-9)
+        assertTrue(spec.tenBit)
+        assertEquals(15_000_000L, spec.videoBitrate)
+    }
+
+    @Test fun whatsappDocumentSpec() {
+        val spec = Presets.spec(Preset.WHATSAPP_DOC, clip("h264", "yuv422p10le", fps = 100.0))
+        assertEquals(1920, spec.width); assertEquals(1080, spec.height)
+        assertEquals(50.0, spec.fps, 1e-9)
+        assertFalse(spec.tenBit)
+        assertEquals(16_000_000L, spec.videoBitrate)
+        assertEquals(null, spec.warning)
+        val hours = clip("h264", "yuv422p10le").copy(durationSec = 2 * 3600.0)
+        assertTrue(Presets.spec(Preset.WHATSAPP_DOC, hours).warning != null)
+    }
+
+    @Test fun documentStaysUnderTwoGb() {
+        val v = Presets.budgetBitrate(1200.0, Presets.DOCUMENT_BUDGET_BYTES, 192_000, 4_000_000, 16_000_000)
+        assertTrue((v + 192_000) / 8.0 * 1200 <= Presets.DOCUMENT_BUDGET_BYTES)
+    }
 }

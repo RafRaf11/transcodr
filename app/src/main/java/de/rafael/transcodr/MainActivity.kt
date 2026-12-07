@@ -88,7 +88,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
                 }
                 fun wanted(j: Job) = j.state == JobState.Ready && j.info != null &&
-                    (preset == Preset.WHATSAPP || j.info.playsOnPhone == false)
+                    (preset != Preset.PHONE || j.info.playsOnPhone == false)
                 Screen(
                     jobs = jobs,
                     preset = preset,
@@ -197,7 +197,7 @@ private fun Screen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Preset.entries.forEach { p ->
                 if (p == preset) Button(onClick = { onPreset(p) }) { Text(p.label) }
                 else OutlinedButton(onClick = { onPreset(p) }) { Text(p.label) }
@@ -260,10 +260,10 @@ private fun JobCard(
                 if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
                     Text(job.preset.label, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
                 }
-                if (job.state == JobState.Ready && preset == Preset.WHATSAPP) {
+                if (job.state == JobState.Ready && preset != Preset.PHONE) {
                     val spec = Presets.spec(preset, info)
                     Text("→ ${spec.width}×${spec.height} @ ${formatFps(Math.round(spec.fps * 100) / 100.0)} fps, " +
-                        "${spec.videoBitrate / 1000} kbit/s", color = Teal, fontSize = 13.sp)
+                        "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * info.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
                     spec.warning?.let { Text(it, color = Amber, fontSize = 13.sp) }
                 } else if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
