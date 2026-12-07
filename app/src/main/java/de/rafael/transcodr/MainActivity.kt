@@ -1,6 +1,12 @@
 package de.rafael.transcodr
 
 import android.Manifest
+import android.content.ContentUris
+import android.content.pm.PackageManager
+import android.os.PowerManager
+import android.provider.MediaStore
+import android.widget.Toast
+import androidx.activity.result.IntentSenderRequest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Intent
@@ -62,6 +68,77 @@ private val Amber = Color(0xFFFFC542)
 
 class MainActivity : ComponentActivity() {
 
+    private val autoMode = mutableStateOf(false)
+    private var trashJobId = -1L
+
+    /** Auto mode needs to read the gallery's videos. */
+    private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) enableAutoMode() else {
+            autoMode.value = false
+            Toast.makeText(this, "Auto mode needs access to videos", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private val trashRequest = registerForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode == RESULT_OK) Jobs.update(trashJobId) { it.copy(originalTrashed = true) }
+    }
+
+    private fun setAutoMode(on: Boolean) {
+        if (!on) {
+            autoMode.value = false
+            Settings(this).autoMode = false
+            AutoConvert.schedule(this)
+            return
+        }
+        autoMode.value = true
+        if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) enableAutoMode()
+        else videoPermission.launch(Manifest.permission.READ_MEDIA_VIDEO)
+    }
+
+    private fun enableAutoMode() {
+        val s = Settings(this)
+        s.autoMode = true
+        // Only clips recorded from now on, not the whole library.
+        s.autoLastScan = System.currentTimeMillis() / 1000
+        AutoConvert.schedule(this)
+        val pm = getSystemService(PowerManager::class.java)
+        if (!pm.isIgnoringBatteryOptimizations(packageName)) {
+            // Without this, Android won't let a background job start the conversion service.
+            runCatching {
+                startActivity(Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")))
+            }
+        }
+    }
+
+    /** Moves the camera original to the bin (system confirmation dialog). */
+    private fun trashOriginal(job: Job) {
+        val media = mediaUriOf(job)
+        if (media == null) {
+            Toast.makeText(this, "Can't find the original in the gallery. Share it from the gallery app to use this.", Toast.LENGTH_LONG).show()
+            return
+        }
+        trashJobId = job.id
+        val pi = MediaStore.createTrashRequest(contentResolver, listOf(media), true)
+        trashRequest.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+    }
+
+    /** The MediaStore entry behind a shared/picked URI, if there is one. */
+    private fun mediaUriOf(job: Job): Uri? {
+        val uri = job.uri
+        if (uri.authority == MediaStore.AUTHORITY) return uri
+        runCatching { MediaStore.getMediaUri(this, uri) }.getOrNull()?.let { return it }
+        // Shared through another app's FileProvider: look it up by name and size (needs video access).
+        if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) return null
+        val size = job.info?.sizeBytes ?: return null
+        contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID),
+            "${MediaStore.Video.Media.DISPLAY_NAME} = ? AND ${MediaStore.Video.Media.SIZE} = ?",
+            arrayOf(job.name, size.toString()), null)?.use { c ->
+            if (c.moveToFirst()) return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0))
+        }
+        return null
+    }
+
     private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri ->
             runCatching {
@@ -81,6 +158,14 @@ class MainActivity : ComponentActivity() {
         val crash = Diag.crashReport(this)
         notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         handleShare(intent)
+        val settings0 = Settings(this)
+        autoMode.value = settings0.autoMode
+        if (settings0.autoMode) {
+            AutoConvert.schedule(this)
+            // Clips auto mode found while it couldn't start the service.
+            thread(name = "auto-scan") { AutoConvert.startOrNotify(this, AutoConvert.scan(this)) }
+        }
+        if (intent?.getBooleanExtra(EXTRA_START_QUEUE, false) == true || Jobs.nextQueued() != null) TranscodeService.start(this)
         setContent {
             MaterialTheme(
                 colorScheme = darkColorScheme(
@@ -103,6 +188,9 @@ class MainActivity : ComponentActivity() {
                         onTechnicalNames = { technicalNames = it; settings.technicalNames = it },
                         separateChoice = separateChoice,
                         onSeparateChoice = { separateChoice = it; settings.separateChoice = it },
+                        settings = settings,
+                        autoMode = autoMode.value,
+                        onAutoMode = ::setAutoMode,
                         version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
                         onClose = { showSettings = false },
                     )
@@ -143,6 +231,8 @@ class MainActivity : ComponentActivity() {
                         else startService(TranscodeService.cancelIntent(this, job.id))
                     },
                     onRemove = { Jobs.remove(it) },
+                    offerTrash = settings.offerTrash,
+                    onTrash = ::trashOriginal,
                     onCopyLog = {
                         getSystemService(ClipboardManager::class.java)
                             .setPrimaryClip(ClipData.newPlainText("Transcodr log", Diag.currentLog()))
@@ -154,9 +244,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    companion object {
+        const val EXTRA_START_QUEUE = "start_queue"
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleShare(intent)
+        if (intent.getBooleanExtra(EXTRA_START_QUEUE, false)) TranscodeService.start(this)
     }
 
     private fun handleShare(intent: Intent?) {
@@ -218,6 +313,8 @@ private fun Screen(
     onCopyLog: () -> Unit,
     onShare: (Uri) -> Unit,
     onOpen: (Uri) -> Unit,
+    offerTrash: Boolean,
+    onTrash: (Job) -> Unit,
 ) {
     Column(
         Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -264,7 +361,7 @@ private fun Screen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs, key = { it.id }) { job ->
-                JobCard(job, preset, custom, onConvert, onCancel, onRemove, onCopyLog, onShare, onOpen)
+                JobCard(job, preset, custom, onConvert, onCancel, onRemove, onCopyLog, onShare, onOpen, technicalNames, offerTrash, onTrash)
             }
         }
     }
@@ -281,6 +378,9 @@ private fun JobCard(
     onCopyLog: () -> Unit,
     onShare: (Uri) -> Unit,
     onOpen: (Uri) -> Unit,
+    technicalNames: Boolean,
+    offerTrash: Boolean,
+    onTrash: (Job) -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(14.dp),
@@ -288,6 +388,7 @@ private fun JobCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         var trimming by remember(job.id) { mutableStateOf(false) }
+        var options by remember(job.id) { mutableStateOf(false) }
         val editable = job.state == JobState.Ready || job.state == JobState.Cancelled || job.state is JobState.Failed
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
@@ -301,11 +402,20 @@ private fun JobCard(
                     Text("✂ ${formatTime(t.start)} – ${formatTime(t.endInclusive)} (${formatTime(t.endInclusive - t.start)})",
                         color = Amber, fontSize = 13.sp)
                 }
+                if (job.effects.any) Text("✦ ${job.effects.summary()}", color = Amber, fontSize = 13.sp)
                 if (trimming && editable) {
                     TrimEditor(job, onTrim = { r -> Jobs.update(job.id) { it.copy(trim = r) } }, onClose = { trimming = false })
                 }
+                if (options && editable) ClipOptions(job, onClose = { options = false })
                 val eff = job.effectiveInfo ?: info
-                if (job.state == JobState.Ready && (custom != null || preset != Preset.PHONE || job.trim != null)) {
+                if (job.state == JobState.Ready && custom == null) {
+                    // Expected size for every preset, to compare before choosing.
+                    Text("Sizes: " + Preset.entries.joinToString(" · ") { p ->
+                        val sp = Presets.spec(p, eff)
+                        "${p.chipLabel(technicalNames)} ~${formatBytes(((sp.videoBitrate + sp.audioBitrate) / 8.0 * eff.durationSec).toLong())}"
+                    }, color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                }
+                if (job.state == JobState.Ready && (custom != null || preset != Preset.PHONE || job.trim != null || job.effects.any)) {
                     val spec = custom?.let { CustomSpecs.spec(it, eff) } ?: Presets.spec(preset, eff)
                     Text("→ ${spec.width}×${spec.height} @ ${formatFps(Math.round(spec.fps * 100) / 100.0)} fps, " +
                         "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * eff.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
@@ -325,6 +435,7 @@ private fun JobCard(
                     ProgressBlock(
                         stage = when {
                             s.paused -> "Paused: phone too hot"
+                            job.effects.stabilize && s.fps == 0f && s.progress > 0f && s.progress < 0.4f -> "Analysing motion…"
                             preparing -> "Preparing audio…"
                             else -> "Converting"
                         },
@@ -338,7 +449,8 @@ private fun JobCard(
                 }
                 JobState.Saving -> ProgressBlock("Saving to gallery…", null, null, null)
                 is JobState.Done -> Text("Done · ${formatBytes(s.sizeBytes)} · took ${formatDuration(s.tookSec.toDouble())}" +
-                    " · Movies/Transcodr" + (s.check?.let { "\n$it" } ?: ""), color = Teal, fontSize = 13.sp)
+                    " · Movies/Transcodr" + (s.check?.let { "\n$it" } ?: "") +
+                    (if (job.originalTrashed) "\nOriginal moved to the bin" else ""), color = Teal, fontSize = 13.sp)
                 is JobState.Failed -> Text("Failed: ${s.message}", color = Amber, fontSize = 12.sp)
                 JobState.Cancelled -> Text("Cancelled", color = Color.White.copy(alpha = 0.6f))
                 JobState.Ready -> {}
@@ -351,6 +463,7 @@ private fun JobCard(
                         }.also {
                             if (job.info != null) {
                                 TextButton(onClick = { trimming = !trimming }) { Text(if (trimming) "Close trim" else "Trim") }
+                                TextButton(onClick = { options = !options }) { Text(if (options) "Close options" else "Options") }
                             }
                         }
                     JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text("Cancel") }
@@ -358,6 +471,9 @@ private fun JobCard(
                         Button(onClick = { onShare(s.output) }) { Text("Share") }
                         Spacer(Modifier.width(8.dp))
                         OutlinedButton(onClick = { onOpen(s.output) }) { Text("Play") }
+                        if (offerTrash && !job.originalTrashed) {
+                            TextButton(onClick = { onTrash(job) }) { Text("Original → bin") }
+                        }
                     }
                     else -> {}
                 }

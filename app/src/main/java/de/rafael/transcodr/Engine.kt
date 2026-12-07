@@ -50,10 +50,17 @@ class Engine(
     private fun saf(uri: Uri) = FFmpegKitConfig.getSafParameterForRead(context, uri)
 
     /** Converts [input] to [out]. Returns a short description of the encoder used. */
+    /**
+     * [source] is the clip as probed; [info] the clip as the output will be
+     * (Job.effectiveInfo: cropped, slowed down, colour-fixed). [totalFrames] is
+     * the number of source frames that get decoded (for progress).
+     */
     fun run(
-        input: Uri, info: ClipInfo, spec: OutputSpec, work: File, out: File,
+        input: Uri, source: ClipInfo, info: ClipInfo, spec: OutputSpec, work: File, out: File,
         limitSec: Double? = null,
         startSec: Double = 0.0,
+        effects: Effects = Effects(),
+        totalFrames: Double = (spec.fps * info.durationSec).coerceAtLeast(1.0),
         onPaused: (Boolean) -> Unit = {},
         onProgress: (progress: Float, fps: Float) -> Unit,
     ): String {
@@ -64,9 +71,24 @@ class Engine(
                 onProgress(0f, 0f)
                 ffmpeg(Presets.audioArgs(saf(input), audio.path, spec.audioBitrate, limitSec, startSec), "audio")
             }
+            val pre = mutableListOf<String>()
+            // Stabilisation is two passes: motion analysis (about as slow as the encode), then transform.
+            val stabShare = if (effects.stabilize) 0.4f else 0f
+            if (effects.stabilize) {
+                val trf = File(work, "motion.trf")
+                val seconds = limitSec ?: source.durationSec
+                ffmpegAsync(Presets.stabDetectArgs(saf(input), trf.path, limitSec, startSec), "stabilise") { ms ->
+                    onProgress((ms / 1000.0 / seconds).toFloat().coerceIn(0f, 1f) * stabShare, 0f)
+                }
+                pre += Presets.stabTransform(trf.path)
+            }
+            if (effects.crop916 != null && Effects.canCrop(source)) pre += Effects.cropFilter(source, effects.crop916)
+            val post = Luts.write(effects.color, work)?.let { Presets.lutFilters(it.path) } ?: emptyList()
             val enc = pickEncoder(spec.mime, spec.width, spec.height, spec.tenBit)
                 ?: error("No hardware ${spec.mime} encoder for ${spec.width}×${spec.height}")
-            encode(input, info, spec, enc, limitSec, startSec, muxed, onPaused, onProgress)
+            encode(input, info, spec, enc, limitSec, startSec, muxed, pre, post, totalFrames, onPaused) { p, fps ->
+                onProgress(stabShare + p * (1 - stabShare), fps)
+            }
             ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path,
                 info.rotation, hevc = spec.mime == MediaFormat.MIMETYPE_VIDEO_HEVC), "remux")
             return spec.label + if (info.isHlg && spec.tenBit) " HLG" else ""
@@ -97,14 +119,13 @@ class Engine(
 
     private fun encode(
         input: Uri, info: ClipInfo, spec: OutputSpec, encName: String, limitSec: Double?, startSec: Double,
-        muxedFile: File, onPaused: (Boolean) -> Unit, onProgress: (Float, Float) -> Unit,
+        muxedFile: File, pre: List<String>, post: List<String>, totalFrames: Double,
+        onPaused: (Boolean) -> Unit, onProgress: (Float, Float) -> Unit,
     ) {
         val w = spec.width; val h = spec.height
         val bps = if (spec.tenBit) 2 else 1
         val pixFmt = if (spec.tenBit) "p010le" else "nv12"
         val frameBytes = w * h * bps * 3 / 2
-        val seconds = limitSec?.let { minOf(it, info.durationSec) } ?: info.durationSec
-        val totalFrames = (spec.fps * seconds).coerceAtLeast(1.0)
         log("encoder $encName, ${spec.label} ${w}×$h @ ${spec.fps} fps, ${spec.videoBitrate / 1000} kbit/s, " +
             "frame $frameBytes B, rotation ${info.rotation}")
         val avcHigh = spec.mime == MediaFormat.MIMETYPE_VIDEO_AVC && MediaCodecList(MediaCodecList.REGULAR_CODECS)
@@ -163,7 +184,7 @@ class Engine(
         val done = CountDownLatch(1)
         val ffLog = ArrayDeque<String>()
         session = FFmpegKit.executeWithArgumentsAsync(
-            Presets.decodeArgs(saf(input), pipe, Presets.filter(info, spec, pixFmt), pixFmt, limitSec, startSec).toTypedArray(),
+            Presets.decodeArgs(saf(input), pipe, Presets.filter(info, spec, pixFmt, pre, post), pixFmt, limitSec, startSec).toTypedArray(),
             {
                 // If FFmpeg died before opening the pipe, our open() would block forever.
                 if (!readerOpen.get()) Thread { runCatching { FileOutputStream(pipe).close() } }
@@ -303,6 +324,20 @@ class Engine(
     }
 
     // ----------------------------------------------------------------- ffmpeg
+
+    /** Like [ffmpeg], but cancellable while running and with progress (ms of media processed). */
+    private fun ffmpegAsync(args: List<String>, what: String, onTimeMs: (Double) -> Unit) {
+        if (cancelled) throw Cancelled()
+        log("ffmpeg[$what] " + args.joinToString(" "))
+        val done = CountDownLatch(1)
+        val s = FFmpegKit.executeWithArgumentsAsync(args.toTypedArray(), { done.countDown() }, null, { st -> onTimeMs(st.time) })
+        session = s
+        done.await()
+        if (ReturnCode.isCancel(s.returnCode) || cancelled) throw Cancelled()
+        if (!ReturnCode.isSuccess(s.returnCode)) {
+            error("FFmpeg $what failed: " + s.allLogsAsString.lines().filter { it.isNotBlank() }.takeLast(5).joinToString("\n"))
+        }
+    }
 
     private fun ffmpeg(args: List<String>, what: String) {
         if (cancelled) throw Cancelled()

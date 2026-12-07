@@ -29,9 +29,20 @@ data class Job(
     val custom: Custom? = null,
     /** Trim range in seconds; null = whole clip. */
     val trim: ClosedFloatingPointRange<Double>? = null,
+    val effects: Effects = Effects(),
+    /** Added by auto mode (not by the user). */
+    val auto: Boolean = false,
+    /** The original was moved to the bin after converting. */
+    val originalTrashed: Boolean = false,
 ) {
-    /** The clip as it will be converted: duration shortened to the trim. */
-    val effectiveInfo: ClipInfo? get() = info?.let { i -> trim?.let { i.copy(durationSec = it.endInclusive - it.start) } ?: i }
+    /** Seconds of the source that get decoded. */
+    val sourceSeconds: Double? get() = info?.let { i -> trim?.let { it.endInclusive - it.start } ?: i.durationSec }
+
+    /**
+     * The clip as the output will be: trimmed, cropped to 9:16, slowed down
+     * (all frames at fps/factor, no sound), and SDR after a colour fix.
+     */
+    val effectiveInfo: ClipInfo? get() = info?.let { effects.applyTo(it, sourceSeconds!!) }
     val trimStart: Double get() = trim?.start ?: 0.0
     fun spec(): OutputSpec? = effectiveInfo?.let { i -> custom?.let { CustomSpecs.spec(it, i) } ?: Presets.spec(preset, i) }
     val targetLabel: String get() = custom?.label ?: preset.label
@@ -61,4 +72,12 @@ object Jobs {
     fun remove(id: Long) = _all.update { list -> list.filterNot { it.id == id } }
 
     fun nextQueued(): Job? = _all.value.firstOrNull { it.state == JobState.Queued }
+
+    /** Atomically takes the next queued job (marks it running), so parallel workers never share one. */
+    @Synchronized
+    fun claimNext(): Job? {
+        val job = nextQueued() ?: return null
+        setState(job.id, JobState.Running(0f, 0f, null))
+        return get(job.id)
+    }
 }

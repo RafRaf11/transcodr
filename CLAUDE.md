@@ -43,7 +43,17 @@ in WhatsApp. Plan and milestones: `PLAN.md`.
   ~9–10 fps, so 31 s of footage takes ~3 min.
 - Output: temp file in `cacheDir`, then a copy into MediaStore
   `Movies/Transcodr` (`IS_PENDING`, `DATE_TAKEN` from `creation_time`).
-- Pure logic (`Clip.kt`, `Presets.kt`) is unit-tested without Android. Keep it
+- **Effects (v1.1, `Effects.kt`):** colour fix via a 33³ LUT computed from the
+  S-Log3 / HLG curves (no Sony LUT files), `lut3d` on rgb48 then back to BT.709
+  limited YUV; stabilisation = `vidstabdetect` pass + `vidstabtransform`;
+  9:16 crop only for clips displayed in landscape; slow motion keeps every frame
+  and timestamps them at fps/factor (no audio). HLG sources going to an 8-bit
+  output get the HLG fix automatically.
+- **Auto mode (`AutoConvert.kt`):** JobScheduler content trigger on MediaStore
+  videos (re-armed after each run and on boot); starting the service from the
+  background needs the battery-optimisation exemption, else a notification.
+- **Parallel:** up to two worker threads, `Jobs.claimNext()` hands out jobs.
+- Pure logic (`Clip.kt`, `Presets.kt`, `Effects.kt`) is unit-tested without Android. Keep it
   free of Android/org.json so the tests stay on the JVM.
 
 ## Owner's preferences
@@ -70,6 +80,6 @@ wait for CI, and merge once the owner says it works.
   uninstall to update.
 - Build `./gradlew :app:assembleRelease`, upload
   `app/build/outputs/apk/release/app-release.apk` as `transcodr-vX.Y.Z.apk` to a
-  GitHub release. Test builds between releases stay debug-signed pre-releases
-  (installing one over a release needs an uninstall: different key).
-- v1.0.0 (2026-12-07): versionCode 100.
+  GitHub release. **Test builds are release-signed too** (pre-releases), so the
+  owner can install them over the release without uninstalling.
+- v1.0.0 (2026-12-07): versionCode 100. v1.1.0: versionCode 110.

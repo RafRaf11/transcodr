@@ -20,6 +20,12 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -40,6 +46,27 @@ class Settings(context: Context) {
     var separateChoice: Boolean
         get() = prefs.getBoolean("separate_choice", false)
         set(v) = prefs.edit().putBoolean("separate_choice", v).apply()
+    /** Two conversions at once: the decoder uses a few cores, so a second clip fills the rest. */
+    var parallel: Boolean
+        get() = prefs.getBoolean("parallel", false)
+        set(v) = prefs.edit().putBoolean("parallel", v).apply()
+    var autoMode: Boolean
+        get() = prefs.getBoolean("auto_mode", false)
+        set(v) = prefs.edit().putBoolean("auto_mode", v).apply()
+    var autoOnlyCharging: Boolean
+        get() = prefs.getBoolean("auto_charging", true)
+        set(v) = prefs.edit().putBoolean("auto_charging", v).apply()
+    /** MediaStore DATE_ADDED (seconds) up to which auto mode has looked. */
+    var autoLastScan: Long
+        get() = prefs.getLong("auto_last_scan", 0)
+        set(v) = prefs.edit().putLong("auto_last_scan", v).apply()
+    var offerTrash: Boolean
+        get() = prefs.getBoolean("offer_trash", true)
+        set(v) = prefs.edit().putBoolean("offer_trash", v).apply()
+    /** The main screen's current choice, which auto mode uses too. */
+    var preset: Preset
+        get() = runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE)
+        set(v) = prefs.edit().putString("preset", v.name).apply()
     var custom: Custom
         get() = Custom(
             runCatching { Codec.valueOf(prefs.getString("codec", "")!!) }.getOrDefault(Codec.HEVC10),
@@ -52,19 +79,51 @@ fun Preset.chipLabel(technical: Boolean) = if (technical) this.technical else sh
 
 @Composable
 fun SettingsScreen(
+    settings: Settings,
     technicalNames: Boolean, onTechnicalNames: (Boolean) -> Unit,
     separateChoice: Boolean, onSeparateChoice: (Boolean) -> Unit,
+    autoMode: Boolean, onAutoMode: (Boolean) -> Unit,
     version: String, onClose: () -> Unit,
 ) {
+    var parallel by remember { mutableStateOf(settings.parallel) }
+    var charging by remember { mutableStateOf(settings.autoOnlyCharging) }
+    var trash by remember { mutableStateOf(settings.offerTrash) }
     BackHandler(onBack = onClose)
     Column(
-        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)
+            .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onClose) { Text("‹ Back") }
             Text("Settings", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
+        Section("Speed and automation")
+        Toggle(
+            "Convert two clips at the same time",
+            "The decoder only keeps a few CPU cores busy; a second clip uses the rest. " +
+                "Usually 30–50 % more clips per hour, but the phone gets warmer (the thermal pause still applies).",
+            parallel, { parallel = it; settings.parallel = it },
+        )
+        Toggle(
+            "Convert new clips automatically",
+            "When new videos appear (e.g. from the Creators' App) that the phone can't play, convert them " +
+                "in the background with the preset currently selected on the main screen. Needs access to videos " +
+                "and, to start without opening the app, unrestricted battery use.",
+            autoMode, onAutoMode,
+        )
+        Toggle(
+            "…only while charging",
+            "Wait for the charger before converting automatically.",
+            charging, { charging = it; settings.autoOnlyCharging = it }, enabled = autoMode,
+        )
+        Toggle(
+            "Offer to move originals to the bin",
+            "After a conversion, the card gets a button to move the camera original to the bin " +
+                "(recoverable for 30 days). A 4:2:2 original is 3–5× larger than the converted file.",
+            trash, { trash = it; settings.offerTrash = it },
+        )
+        Section("Presets")
         Toggle(
             "Choose codec and resolution separately",
             "Instead of the four presets, pick a codec (" + Codec.entries.joinToString(", ") { it.label } +
@@ -104,3 +163,8 @@ private fun Toggle(title: String, text: String, checked: Boolean, onChange: (Boo
         }
     }
 }
+
+@Composable
+private fun Section(title: String) =
+    Text(title.uppercase(), color = Teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(top = 8.dp))
