@@ -52,7 +52,8 @@ in WhatsApp. Plan and milestones: `PLAN.md`.
 - **Auto mode (`AutoConvert.kt`):** JobScheduler content trigger on MediaStore
   videos (re-armed after each run and on boot); starting the service from the
   background needs the battery-optimisation exemption, else a notification.
-- **Parallel:** up to two worker threads, `Jobs.claimNext()` hands out jobs.
+- **One conversion at a time.** Two in parallel (v1.1.0-rc1) made the phone
+  sluggish; the owner had it removed. Don't bring it back as a default.
 - Pure logic (`Clip.kt`, `Presets.kt`, `Effects.kt`) is unit-tested without Android. Keep it
   free of Android/org.json so the tests stay on the JVM.
 

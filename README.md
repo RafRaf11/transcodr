@@ -34,7 +34,7 @@ WA 720p, WA 1080p) or replace the presets with a free choice of codec
   (vid.stab, two passes), 9:16 crop with adjustable position, slow motion for
   50p/100p clips, and full-resolution photos from the trim view.
 - Each card shows the expected size for every preset.
-- Settings: two conversions at once; auto mode (converts new clips the phone
+- Settings: auto mode (converts new clips the phone
   can't play, optionally only while charging); offer to move originals to the bin.
 
 ## Build

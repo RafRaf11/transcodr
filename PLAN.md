@@ -76,7 +76,7 @@ computes the bitrate from the duration so the file fits under ~95 MB. If even
 5. **v0.5–0.6:** trimming with preview frames, compact header, settings
    (technical preset names, free codec × resolution choice).
 6. **v1.0.0 (2026-12-07):** thermal pause, diagnostics removed, release-signed.
-7. **v1.1.0:** parallel conversions, auto mode, originals to bin (settings);
+7. **v1.1.0:** auto mode, originals to bin (settings; parallel conversions tried and removed);
    S-Log3/HLG colour fix, stabilisation, 9:16 crop, slow motion, photo from
    video, per-preset size estimate.
 

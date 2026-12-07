@@ -46,10 +46,6 @@ class Settings(context: Context) {
     var separateChoice: Boolean
         get() = prefs.getBoolean("separate_choice", false)
         set(v) = prefs.edit().putBoolean("separate_choice", v).apply()
-    /** Two conversions at once: the decoder uses a few cores, so a second clip fills the rest. */
-    var parallel: Boolean
-        get() = prefs.getBoolean("parallel", false)
-        set(v) = prefs.edit().putBoolean("parallel", v).apply()
     var autoMode: Boolean
         get() = prefs.getBoolean("auto_mode", false)
         set(v) = prefs.edit().putBoolean("auto_mode", v).apply()
@@ -85,7 +81,6 @@ fun SettingsScreen(
     autoMode: Boolean, onAutoMode: (Boolean) -> Unit,
     version: String, onClose: () -> Unit,
 ) {
-    var parallel by remember { mutableStateOf(settings.parallel) }
     var charging by remember { mutableStateOf(settings.autoOnlyCharging) }
     var trash by remember { mutableStateOf(settings.offerTrash) }
     BackHandler(onBack = onClose)
@@ -98,13 +93,7 @@ fun SettingsScreen(
             TextButton(onClick = onClose) { Text("‹ Back") }
             Text("Settings", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
-        Section("Speed and automation")
-        Toggle(
-            "Convert two clips at the same time",
-            "The decoder only keeps a few CPU cores busy; a second clip uses the rest. " +
-                "Usually 30–50 % more clips per hour, but the phone gets warmer (the thermal pause still applies).",
-            parallel, { parallel = it; settings.parallel = it },
-        )
+        Section("Automation")
         Toggle(
             "Convert new clips automatically",
             "When new videos appear (e.g. from the Creators' App) that the phone can't play, convert them " +

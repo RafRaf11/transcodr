@@ -27,7 +27,10 @@ import java.time.Instant
  */
 class TranscodeService : Service() {
 
-    /** Running workers (1, or 2 with Settings → parallel conversions). */
+    /**
+     * One worker: two conversions at once (tried in v1.1.0-rc1) made the phone
+     * sluggish, since FFmpeg's software decode already uses most cores.
+     */
     private val workers = java.util.concurrent.atomic.AtomicInteger(0)
     private val engines = java.util.concurrent.ConcurrentHashMap<Long, Engine>()
     private val autoDone = java.util.concurrent.atomic.AtomicInteger(0)
@@ -59,7 +62,7 @@ class TranscodeService : Service() {
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         startForeground(NOTIF_ID, notification("Starting…", null, -1), type)
         Diag.log("startForeground ok (type $type)")
-        val want = if (Settings(this).parallel) 2 else 1
+        val want = 1
         while (true) {
             val n = workers.get()
             if (n >= want || Jobs.nextQueued() == null && n > 0) break
