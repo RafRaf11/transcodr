@@ -170,4 +170,16 @@ class ClipTest {
         assertEquals("1:05.3", formatTime(65.26))
         assertEquals("0:00.0", formatTime(0.0))
     }
+
+    @Test fun customSpecs() {
+        val src = clip("h264", "yuv422p10le", fps = 50.0)
+        val a = CustomSpecs.spec(Custom(Codec.HEVC10, Resolution.ORIGINAL), src)
+        assertEquals(3840, a.width); assertTrue(a.tenBit); assertEquals(45_000_000L, a.videoBitrate)
+        val b = CustomSpecs.spec(Custom(Codec.AVC, Resolution.P1080), src.copy(fps = 100.0))
+        assertEquals(1920, b.width); assertFalse(b.tenBit); assertEquals(50.0, b.fps, 1e-9)
+        assertEquals(22_500_000L, b.videoBitrate)
+        val c = CustomSpecs.spec(Custom(Codec.HEVC8, Resolution.P720), src.copy(fps = 25.0))
+        assertEquals(720, c.height); assertEquals(3_600_000L, c.videoBitrate) // 6 M × 0.6
+        assertEquals("h264_1080p", Custom(Codec.AVC, Resolution.P1080).suffix)
+    }
 }

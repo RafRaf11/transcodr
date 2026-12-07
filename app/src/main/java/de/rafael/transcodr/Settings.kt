@@ -37,12 +37,25 @@ class Settings(context: Context) {
     var technicalNames: Boolean
         get() = prefs.getBoolean("technical_names", true)
         set(v) = prefs.edit().putBoolean("technical_names", v).apply()
+    var separateChoice: Boolean
+        get() = prefs.getBoolean("separate_choice", false)
+        set(v) = prefs.edit().putBoolean("separate_choice", v).apply()
+    var custom: Custom
+        get() = Custom(
+            runCatching { Codec.valueOf(prefs.getString("codec", "")!!) }.getOrDefault(Codec.HEVC10),
+            runCatching { Resolution.valueOf(prefs.getString("resolution", "")!!) }.getOrDefault(Resolution.ORIGINAL),
+        )
+        set(v) = prefs.edit().putString("codec", v.codec.name).putString("resolution", v.resolution.name).apply()
 }
 
 fun Preset.chipLabel(technical: Boolean) = if (technical) this.technical else short
 
 @Composable
-fun SettingsScreen(technicalNames: Boolean, onTechnicalNames: (Boolean) -> Unit, version: String, onClose: () -> Unit) {
+fun SettingsScreen(
+    technicalNames: Boolean, onTechnicalNames: (Boolean) -> Unit,
+    separateChoice: Boolean, onSeparateChoice: (Boolean) -> Unit,
+    version: String, onClose: () -> Unit,
+) {
     BackHandler(onBack = onClose)
     Column(
         Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
@@ -52,28 +65,42 @@ fun SettingsScreen(technicalNames: Boolean, onTechnicalNames: (Boolean) -> Unit,
             TextButton(onClick = onClose) { Text("‹ Back") }
             Text("Settings", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
-        Card(
-            shape = RoundedCornerShape(14.dp),
-            colors = CardDefaults.cardColors(containerColor = NavyCard),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text("Technical preset names", color = Color.White, fontWeight = FontWeight.SemiBold)
-                    Text(
-                        "Show the encoding of the output file (" +
-                            Preset.entries.joinToString(", ") { it.technical } +
-                            ") instead of " + Preset.entries.joinToString(", ") { it.short } + ".",
-                        color = Color.White.copy(alpha = 0.65f), fontSize = 13.sp,
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                Switch(
-                    checked = technicalNames, onCheckedChange = onTechnicalNames,
-                    colors = SwitchDefaults.colors(checkedTrackColor = Teal, checkedThumbColor = Navy),
-                )
-            }
-        }
+        Toggle(
+            "Choose codec and resolution separately",
+            "Instead of the four presets, pick a codec (" + Codec.entries.joinToString(", ") { it.label } +
+                ") and a resolution (" + Resolution.entries.joinToString(", ") { it.label } +
+                "). Bitrate follows from both and the frame rate. The WhatsApp size limits only apply to the presets.",
+            separateChoice, onSeparateChoice,
+        )
+        Toggle(
+            "Technical preset names",
+            "Show the encoding of the output file (" +
+                Preset.entries.joinToString(", ") { it.technical } +
+                ") instead of " + Preset.entries.joinToString(", ") { it.short } + ".",
+            technicalNames, onTechnicalNames, enabled = !separateChoice,
+        )
         Text("Transcodr $version", color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp)
+    }
+}
+
+@Composable
+private fun Toggle(title: String, text: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
+    val alpha = if (enabled) 1f else 0.45f
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = NavyCard),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(title, color = Color.White.copy(alpha = alpha), fontWeight = FontWeight.SemiBold)
+                Text(text, color = Color.White.copy(alpha = 0.65f * alpha), fontSize = 13.sp)
+            }
+            Spacer(Modifier.width(12.dp))
+            Switch(
+                checked = checked, onCheckedChange = onChange, enabled = enabled,
+                colors = SwitchDefaults.colors(checkedTrackColor = Teal, checkedThumbColor = Navy),
+            )
+        }
     }
 }

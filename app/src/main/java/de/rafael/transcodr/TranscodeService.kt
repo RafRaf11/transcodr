@@ -136,7 +136,7 @@ class TranscodeService : Service() {
         val out = File(work, "out.mp4")
         try {
             // Muxed file + final file + gallery copy exist at the same time.
-            val spec = Presets.spec(job.preset, info)
+            val spec = job.spec()!!
             val need = Presets.estimatedOutputBytes(spec, info.durationSec) * 3
             val free = StatFs(cacheDir.path).availableBytes
             if (free < need) {
@@ -161,9 +161,9 @@ class TranscodeService : Service() {
             val check = runCatching { keyframeCheck(out, info.durationSec) }
                 .getOrElse { "check failed: ${describe(it)}" }
             Diag.log("output check: $check")
-            val uri = saveToGallery(out, outputName(job.name, job.preset), info, job.trimStart)
+            val uri = saveToGallery(out, outputName(job.name, job.suffix), info, job.trimStart)
             Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000,
-                "$used · $check" + whatsappNote(job.preset, out.length())))
+                "$used · $check" + if (job.custom == null) whatsappNote(job.preset, out.length()) else ""))
         } catch (e: Engine.Cancelled) {
             Diag.log("job cancelled")
             Jobs.setState(job.id, JobState.Cancelled)
@@ -217,8 +217,8 @@ class TranscodeService : Service() {
         else -> "\nOver 100 MB: WhatsApp will compress it again, or send as document"
     }
 
-    private fun outputName(source: String, preset: Preset): String =
-        source.substringBeforeLast('.') + "_${preset.suffix}.mp4"
+    private fun outputName(source: String, suffix: String): String =
+        source.substringBeforeLast('.') + "_$suffix.mp4"
 
     private fun notify(job: Job, progress: Float, fps: Float, eta: Long?) {
         val thermal = getSystemService(PowerManager::class.java).currentThermalStatus

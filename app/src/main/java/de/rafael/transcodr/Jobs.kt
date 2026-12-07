@@ -27,12 +27,17 @@ data class Job(
     /** Encoder test: 2 s in every Engine.Mode, each saved separately. */
     val test: Boolean = false,
     val preset: Preset = Preset.PHONE,
+    /** Set when converted with free codec/resolution choice instead of a preset. */
+    val custom: Custom? = null,
     /** Trim range in seconds; null = whole clip. */
     val trim: ClosedFloatingPointRange<Double>? = null,
 ) {
     /** The clip as it will be converted: duration shortened to the trim. */
     val effectiveInfo: ClipInfo? get() = info?.let { i -> trim?.let { i.copy(durationSec = it.endInclusive - it.start) } ?: i }
     val trimStart: Double get() = trim?.start ?: 0.0
+    fun spec(): OutputSpec? = effectiveInfo?.let { i -> custom?.let { CustomSpecs.spec(it, i) } ?: Presets.spec(preset, i) }
+    val targetLabel: String get() = custom?.label ?: preset.label
+    val suffix: String get() = custom?.suffix ?: preset.suffix
 }
 
 /** In-memory queue shared by the UI and the service (same process). */

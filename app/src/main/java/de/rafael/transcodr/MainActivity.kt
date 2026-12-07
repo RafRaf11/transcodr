@@ -94,10 +94,15 @@ class MainActivity : ComponentActivity() {
                 val settings = remember { Settings(this) }
                 var technicalNames by remember { mutableStateOf(settings.technicalNames) }
                 var showSettings by remember { mutableStateOf(false) }
+                var separateChoice by remember { mutableStateOf(settings.separateChoice) }
+                var customChoice by remember { mutableStateOf(settings.custom) }
+                val custom = if (separateChoice) customChoice else null
                 if (showSettings) {
                     SettingsScreen(
                         technicalNames = technicalNames,
                         onTechnicalNames = { technicalNames = it; settings.technicalNames = it },
+                        separateChoice = separateChoice,
+                        onSeparateChoice = { separateChoice = it; settings.separateChoice = it },
                         version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
                         onClose = { showSettings = false },
                     )
@@ -107,10 +112,12 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
                 }
                 fun wanted(j: Job) = j.state == JobState.Ready && j.info != null &&
-                    (preset != Preset.PHONE || j.info.playsOnPhone == false)
+                    (custom != null || preset != Preset.PHONE || j.info.playsOnPhone == false)
                 Screen(
                     jobs = jobs,
                     preset = preset,
+                    custom = custom,
+                    onCustom = { customChoice = it; settings.custom = it },
                     technicalNames = technicalNames,
                     onSettings = { showSettings = true },
                     onPreset = { preset = it; prefs.edit().putString("preset", it.name).apply() },
@@ -123,7 +130,7 @@ class MainActivity : ComponentActivity() {
                     onDismissReport = { report = null },
                     onAdd = { pick.launch(arrayOf("video/*")) },
                     onConvert = { id ->
-                        Jobs.update(id) { it.copy(test = false, preset = preset, state = JobState.Queued) }
+                        Jobs.update(id) { it.copy(test = false, preset = preset, custom = custom, state = JobState.Queued) }
                         TranscodeService.start(this)
                     },
                     onTest = { id ->
@@ -132,7 +139,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onConvertAll = {
                         jobs.filter(::wanted)
-                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, preset = preset, state = JobState.Queued) } }
+                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, preset = preset, custom = custom, state = JobState.Queued) } }
                         TranscodeService.start(this)
                     },
                     onCancel = { job ->
@@ -198,6 +205,8 @@ class MainActivity : ComponentActivity() {
 private fun Screen(
     jobs: List<Job>,
     preset: Preset,
+    custom: Custom?,
+    onCustom: (Custom) -> Unit,
     technicalNames: Boolean,
     onSettings: () -> Unit,
     onPreset: (Preset) -> Unit,
@@ -228,26 +237,17 @@ private fun Screen(
                 modifier = Modifier.height(36.dp)) { Text("+ Add") }
             TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
         }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        ) {
-            Preset.entries.forEach { p ->
-                val on = p == preset
-                Text(
-                    p.chipLabel(technicalNames),
-                    color = if (on) Navy else Color.White.copy(alpha = 0.85f),
-                    fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(if (on) Teal else NavyCard)
-                        .clickable { onPreset(p) }
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                )
-            }
+        if (custom != null) {
+            ChipRow(Codec.entries, custom.codec, { it.label }) { onCustom(custom.copy(codec = it)) }
+            ChipRow(Resolution.entries, custom.resolution, { it.label }) { onCustom(custom.copy(resolution = it)) }
+            Text("${custom.label}: original frame rate" + (if (custom.codec == Codec.AVC) " (max 60)" else "") +
+                ", bitrate from resolution and frame rate", color = Teal.copy(alpha = 0.85f), fontSize = 12.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        } else {
+            ChipRow(Preset.entries, preset, { it.chipLabel(technicalNames) }, onPreset)
+            Text(preset.description, color = Teal.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
         }
-        Text(preset.description, color = Teal.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 2,
-            overflow = TextOverflow.Ellipsis)
         crashReport?.let { r ->
             Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -269,7 +269,7 @@ private fun Screen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs, key = { it.id }) { job ->
-                JobCard(job, preset, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
+                JobCard(job, preset, custom, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
             }
         }
     }
@@ -279,6 +279,7 @@ private fun Screen(
 private fun JobCard(
     job: Job,
     preset: Preset,
+    custom: Custom?,
     onConvert: (Long) -> Unit,
     onTest: (Long) -> Unit,
     onCancel: (Job) -> Unit,
@@ -300,7 +301,7 @@ private fun JobCard(
                 Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
                 info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
                 if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
-                    Text(job.preset.label, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+                    Text(job.targetLabel, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
                 }
                 job.trim?.let { t ->
                     Text("✂ ${formatTime(t.start)} – ${formatTime(t.endInclusive)} (${formatTime(t.endInclusive - t.start)})",
@@ -310,8 +311,8 @@ private fun JobCard(
                     TrimEditor(job, onTrim = { r -> Jobs.update(job.id) { it.copy(trim = r) } }, onClose = { trimming = false })
                 }
                 val eff = job.effectiveInfo ?: info
-                if (job.state == JobState.Ready && (preset != Preset.PHONE || job.trim != null)) {
-                    val spec = Presets.spec(preset, eff)
+                if (job.state == JobState.Ready && (custom != null || preset != Preset.PHONE || job.trim != null)) {
+                    val spec = custom?.let { CustomSpecs.spec(it, eff) } ?: Presets.spec(preset, eff)
                     Text("→ ${spec.width}×${spec.height} @ ${formatFps(Math.round(spec.fps * 100) / 100.0)} fps, " +
                         "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * eff.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
                     spec.warning?.let { Text(it, color = Amber, fontSize = 13.sp) }
@@ -326,7 +327,7 @@ private fun JobCard(
                 JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
                 is JobState.Running -> {
                     val preparing = s.progress == 0f && s.fps == 0f
-                    val spec = job.effectiveInfo?.let { Presets.spec(job.preset, it) }
+                    val spec = job.spec()
                     ProgressBlock(
                         stage = if (job.test) "Encoder test" else if (preparing) "Preparing audio…" else "Converting",
                         progress = if (preparing) null else s.progress,
@@ -374,6 +375,28 @@ private fun JobCard(
                     TextButton(onClick = { onRemove(job.id) }) { Text("Remove") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        items.forEach { item ->
+            val on = item == selected
+            Text(
+                label(item),
+                color = if (on) Navy else Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) Teal else NavyCard)
+                    .clickable { onSelect(item) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
     }
 }

@@ -32,6 +32,8 @@ data class OutputSpec(
     val scaled get() = width != 0 && height != 0
     val label get() = (if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) "H.264" else "H.265") +
         (if (tenBit) " 10-bit" else " 8-bit") + " ${minOf(width, height)}p"
+    /** "1920×1080 @ 50 fps, 15000 kbit/s" */
+    val summary get() = "${width}×$height @ ${formatFps(Math.round(fps * 100) / 100.0)} fps, ${videoBitrate / 1000} kbit/s"
 }
 
 object Presets {
@@ -177,5 +179,48 @@ object Presets {
         addAll(listOf("-c", "copy", "-map_metadata", if (audio != null) "2" else "1"))
         if (hevc) addAll(listOf("-tag:v", "hvc1"))
         addAll(listOf("-movflags", "+faststart+use_metadata_tags", output))
+    }
+}
+
+/** Free choice of codec and resolution (Settings → "Choose codec and resolution separately"). */
+enum class Codec(val label: String, val tag: String, val mime: String, val tenBit: Boolean) {
+    HEVC10("H.265 10-bit", "h265-10", MediaFormat.MIMETYPE_VIDEO_HEVC, true),
+    HEVC8("H.265 8-bit", "h265", MediaFormat.MIMETYPE_VIDEO_HEVC, false),
+    AVC("H.264", "h264", MediaFormat.MIMETYPE_VIDEO_AVC, false),
+}
+
+enum class Resolution(val label: String, val tag: String, val shortSide: Int?) {
+    ORIGINAL("Original", "orig", null),
+    P1080("1080p", "1080p", 1080),
+    P720("720p", "720p", 720),
+}
+
+data class Custom(val codec: Codec, val resolution: Resolution) {
+    val label get() = "${codec.label} ${resolution.label}"
+    val suffix get() = "${codec.tag}_${resolution.tag}"
+}
+
+object CustomSpecs {
+    /** Bit/s at 50 fps; scaled linearly with frame rate (min 0.6×). */
+    private fun baseBitrate(codec: Codec, shortSide: Int): Long {
+        val hevc = when {
+            shortSide >= 1600 -> 45_000_000L
+            shortSide >= 1000 -> 15_000_000L
+            shortSide >= 700 -> 6_000_000L
+            else -> 3_000_000L
+        }
+        return if (codec == Codec.AVC) hevc * 3 / 2 else hevc
+    }
+
+    fun spec(c: Custom, info: ClipInfo): OutputSpec {
+        val (w, h) = c.resolution.shortSide?.let { Presets.fitShortSide(info.width, info.height, it) }
+            ?: ((info.width / 2 * 2) to (info.height / 2 * 2))
+        val fps = if (c.codec == Codec.AVC) Presets.reducedFps(info.fps, max = 60.5) else info.fps
+        val scale = (fps / 50.0).coerceIn(0.6, 2.0)
+        val bitrate = (baseBitrate(c.codec, minOf(w, h)) * scale).toLong()
+        return OutputSpec(
+            Preset.PHONE, c.codec.mime, w, h, fps, bitrate,
+            if (minOf(w, h) <= 720) 128_000 else 192_000, c.codec.tenBit,
+        )
     }
 }
