@@ -40,4 +40,13 @@ class ClipTest {
         assertEquals("50", a[a.indexOf("-g") + 1])
         assertEquals("out.mp4", a.last())
     }
+
+    @Test fun progressTextDoesNotThrow() =
+        assertEquals("42 % · 12.5 fps · 1:05 left", progressText(0.42f, 12.5f, 65))
+
+    @Test fun profiles() {
+        assertEquals("High 4:2:2", profileName("h264", "122"))
+        assertEquals("High", profileName("h264", "100"))
+        assertEquals("Main 10", profileName("hevc", "Main 10"))
+    }
 }

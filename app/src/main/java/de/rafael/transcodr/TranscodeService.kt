@@ -39,6 +39,9 @@ class TranscodeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Diag.init(this)
+        Diag.beginRun()
+        Diag.log("service onCreate, SDK ${Build.VERSION.SDK_INT}")
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Conversion progress", NotificationManager.IMPORTANCE_LOW)
@@ -53,9 +56,11 @@ class TranscodeService : Service() {
             cancel(id)
             return START_NOT_STICKY
         }
+        Diag.log("onStartCommand action=${intent?.action}")
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         startForeground(NOTIF_ID, notification("Starting…", null, -1), type)
+        Diag.log("startForeground ok (type $type)")
         if (worker == null) {
             worker = Thread(::loop, "transcode").also { it.start() }
         }
@@ -80,6 +85,8 @@ class TranscodeService : Service() {
             }
         } finally {
             if (wakeLock.isHeld) wakeLock.release()
+            Diag.log("queue empty, stopping")
+            Diag.endRun()
             worker = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -105,6 +112,8 @@ class TranscodeService : Service() {
             Jobs.setState(job.id, JobState.Running(0f, 0f, null))
             val input = FFmpegKitConfig.getSafParameterForRead(this, job.uri)
             val args = Presets.phone(input, tmp.path, info)
+            Diag.log("job ${job.id} ${job.name}: ${info.summary()}")
+            Diag.log("ffmpeg " + args.joinToString(" "))
             val log = ArrayDeque<String>()
             val done = CountDownLatch(1)
             val durationMs = info.durationSec * 1000
@@ -112,7 +121,7 @@ class TranscodeService : Service() {
             currentSession = FFmpegKit.executeWithArgumentsAsync(
                 args.toTypedArray(),
                 { done.countDown() },
-                { l -> synchronized(log) { log.addLast(l.message); while (log.size > 40) log.removeFirst() } },
+                { l -> Diag.log("ff: " + l.message.trimEnd()); synchronized(log) { log.addLast(l.message); while (log.size > 40) log.removeFirst() } },
                 { s ->
                     val p = if (durationMs > 0) (s.time / durationMs).toFloat().coerceIn(0f, 1f) else 0f
                     val elapsed = (System.currentTimeMillis() - started) / 1000.0
@@ -126,6 +135,7 @@ class TranscodeService : Service() {
                 },
             )
             done.await()
+            Diag.log("ffmpeg finished: rc=${currentSession?.returnCode}")
             val session = currentSession!!
             when {
                 ReturnCode.isCancel(session.returnCode) -> {
@@ -142,6 +152,7 @@ class TranscodeService : Service() {
             val out = saveToGallery(tmp, outputName(job.name), info)
             Jobs.setState(job.id, JobState.Done(out, tmp.length(), (System.currentTimeMillis() - started) / 1000))
         } catch (e: Throwable) {
+            Diag.log("job failed: ${Diag.stack(e)}")
             Jobs.setState(job.id, JobState.Failed(describe(e)))
         } finally {
             tmp.delete()
@@ -181,8 +192,7 @@ class TranscodeService : Service() {
     private fun notify(job: Job, progress: Float, fps: Float, eta: Long?) {
         val thermal = getSystemService(PowerManager::class.java).currentThermalStatus
         val hot = if (thermal >= PowerManager.THERMAL_STATUS_SEVERE) " · phone is hot" else ""
-        val text = "${(progress * 100).toInt()} % · %.1f fps".format(fps) +
-            (eta?.let { " · ${formatDuration(it.toDouble())} left" } ?: "") + hot
+        val text = progressText(progress, fps, eta) + hot
         getSystemService(NotificationManager::class.java)
             .notify(NOTIF_ID, notification(job.name, text, (progress * 1000).toInt(), job.id))
     }

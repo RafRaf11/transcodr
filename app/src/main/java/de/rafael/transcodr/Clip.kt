@@ -91,3 +91,20 @@ fun formatBytes(b: Long): String = when {
 fun describe(e: Throwable): String =
     generateSequence(e) { it.cause }.take(4)
         .joinToString(" ← ") { "${it.javaClass.simpleName}: ${it.message ?: ""}".trimEnd(':', ' ') }
+
+/** "42 % · 12.3 fps · 1:05 left". Not one format string: "% ·" would be read as a format spec. */
+fun progressText(progress: Float, fps: Float, etaSec: Long?): String =
+    "${(progress * 100).toInt()} % · " + String.format(java.util.Locale.ROOT, "%.1f fps", fps) +
+        (etaSec?.let { " · ${formatDuration(it.toDouble())} left" } ?: "")
+
+/** ffprobe sometimes reports the numeric profile_idc; turn the common ones into names. */
+fun profileName(codec: String, profile: String): String {
+    val n = profile.toIntOrNull() ?: return profile
+    val name = when (codec) {
+        "h264" -> mapOf(66 to "Baseline", 77 to "Main", 100 to "High", 110 to "High 10",
+            122 to "High 4:2:2", 244 to "High 4:4:4")[n]
+        "hevc" -> mapOf(1 to "Main", 2 to "Main 10", 4 to "Range extensions (4:2:2 / 4:4:4)")[n]
+        else -> null
+    }
+    return name ?: profile
+}

@@ -1,6 +1,8 @@
 package de.rafael.transcodr
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -35,6 +37,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,6 +70,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Diag.init(this)
+        val crash = Diag.crashReport(this)
         notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         handleShare(intent)
         setContent {
@@ -75,8 +82,15 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 val jobs by Jobs.all.collectAsState()
+                var report by remember { mutableStateOf(crash) }
                 Screen(
                     jobs = jobs,
+                    crashReport = report,
+                    onCopyReport = {
+                        getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Transcodr crash", report))
+                    },
+                    onDismissReport = { report = null },
                     onAdd = { pick.launch(arrayOf("video/*")) },
                     onConvert = { id -> Jobs.setState(id, JobState.Queued); TranscodeService.start(this) },
                     onConvertAll = {
@@ -142,6 +156,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Screen(
     jobs: List<Job>,
+    crashReport: String?,
+    onCopyReport: () -> Unit,
+    onDismissReport: () -> Unit,
     onAdd: () -> Unit,
     onConvert: (Long) -> Unit,
     onConvertAll: () -> Unit,
@@ -161,6 +178,19 @@ private fun Screen(
             Button(onClick = onAdd) { Text("Add clips") }
             val pending = jobs.count { it.state == JobState.Ready && it.info?.playsOnPhone == false }
             if (pending > 1) OutlinedButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
+        }
+        crashReport?.let { r ->
+            Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("The last conversion crashed", color = Amber, fontWeight = FontWeight.SemiBold)
+                    Text(r.lines().take(3).joinToString("\n"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                    Row {
+                        Button(onClick = onCopyReport) { Text("Copy log") }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = onDismissReport) { Text("Dismiss") }
+                    }
+                }
+            }
         }
         if (jobs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -194,7 +224,7 @@ private fun JobCard(
             Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
             job.info?.let { info ->
                 Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
-                info.profile?.let { Text("Profile: $it", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
+                info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
                 if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
                     else Text("Needs conversion: no hardware decoder for this", color = Amber, fontSize = 13.sp)
@@ -206,8 +236,7 @@ private fun JobCard(
                 JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
                 is JobState.Running -> {
                     LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
-                    Text("${(s.progress * 100).toInt()} % · %.1f fps".format(s.fps) +
-                        (s.etaSec?.let { " · ${formatDuration(it.toDouble())} left" } ?: ""),
+                    Text(progressText(s.progress, s.fps, s.etaSec),
                         color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
                 }
                 JobState.Saving -> Text("Saving to gallery…", color = Color.White.copy(alpha = 0.75f))
