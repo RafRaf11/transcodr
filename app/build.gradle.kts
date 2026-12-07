@@ -13,8 +13,8 @@ android {
         applicationId = "de.rafael.transcodr"
         minSdk = 34
         targetSdk = 37
-        versionCode = 110
-        versionName = "1.1.0"
+        versionCode = 111
+        versionName = "1.1.1"
         // The S23 is arm64; dropping x86_64 halves the APK.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -38,15 +38,18 @@ android {
 
     buildTypes {
         release {
-            // No R8: ffmpeg-kit calls back into Java by name from native code.
-            isMinifyEnabled = false
+            // R8 shrinks Compose & co. from ~22 MB of dex to a few MB. ffmpeg-kit's
+            // native code calls back into Java by name: proguard-rules.pro keeps it.
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.findByName("release")
         }
     }
 
     packaging {
-        // FFmpeg's .so files load straight from the APK (16 KB aligned).
-        jniLibs { useLegacyPackaging = false }
+        // Compressed in the APK (~21 → ~10 MB download); extracted once at install.
+        jniLibs { useLegacyPackaging = true }
     }
 
     compileOptions {
