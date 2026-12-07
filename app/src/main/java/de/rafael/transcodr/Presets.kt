@@ -5,11 +5,15 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-enum class Preset(val label: String, val suffix: String, val description: String) {
-    PHONE("Phone 4K", "phone", "H.265 10-bit, same resolution and frame rate, for the gallery"),
-    PHONE_1080("Phone 1080p", "phone1080", "H.265 10-bit 1080p, same frame rate, a third of the size"),
-    WHATSAPP("WhatsApp HD", "whatsapp", "H.264 720p, 25/30 fps, ≤ 2.4 Mbit/s: WhatsApp HD sends it unchanged"),
-    WHATSAPP_DOC("WhatsApp file", "whatsappfile", "H.264 1080p, up to 50/60 fps: send via 📎 → Document, no recompression"),
+/**
+ * [short] is the use-case name, [technical] the encoding of the output file;
+ * Settings → "Technical preset names" picks which one the chips show (default technical).
+ */
+enum class Preset(val label: String, val short: String, val technical: String, val suffix: String, val description: String) {
+    PHONE("Phone 4K", "Phone 4K", "H.265 10-bit 4K", "phone4k", "Phone 4K: original resolution and frame rate, for the gallery"),
+    PHONE_1080("Phone 1080p", "Phone 1080p", "H.265 10-bit 1080p", "phone1080p", "Phone 1080p: original frame rate, about a third of the size, for the gallery"),
+    WHATSAPP("WhatsApp 720p", "WA 720p", "H.264 720p", "wa720p", "WhatsApp 720p, 25/30 fps: send with HD on, WhatsApp keeps it unchanged"),
+    WHATSAPP_DOC("WhatsApp 1080p", "WA 1080p", "H.264 1080p", "wa1080p", "WhatsApp 1080p, up to 50/60 fps: send via 📎 → Document, no recompression"),
 }
 
 /** Everything the engine needs to know about the output. Width/height are in stored (unrotated) orientation. */
@@ -28,6 +32,8 @@ data class OutputSpec(
     val scaled get() = width != 0 && height != 0
     val label get() = (if (mime == MediaFormat.MIMETYPE_VIDEO_AVC) "H.264" else "H.265") +
         (if (tenBit) " 10-bit" else " 8-bit") + " ${minOf(width, height)}p"
+    /** "1920×1080 @ 50 fps, 15000 kbit/s" */
+    val summary get() = "${width}×$height @ ${formatFps(Math.round(fps * 100) / 100.0)} fps, ${videoBitrate / 1000} kbit/s"
 }
 
 object Presets {
@@ -121,8 +127,15 @@ object Presets {
     fun estimatedOutputBytes(spec: OutputSpec, durationSec: Double): Long =
         ((spec.videoBitrate * 1.3 + spec.audioBitrate) / 8.0 * durationSec).toLong()
 
-    fun audioArgs(input: String, output: String, bitrate: Int, limitSec: Double? = null) = buildList {
-        addAll(listOf("-hide_banner", "-y", "-i", input))
+    /** "-ss" before "-i": FFmpeg seeks to the keyframe before and decodes up to the exact time. */
+    private fun MutableList<String>.seek(startSec: Double) {
+        if (startSec > 0) addAll(listOf("-ss", String.format(Locale.ROOT, "%.3f", startSec)))
+    }
+
+    fun audioArgs(input: String, output: String, bitrate: Int, limitSec: Double? = null, startSec: Double = 0.0) = buildList {
+        addAll(listOf("-hide_banner", "-y"))
+        seek(startSec)
+        addAll(listOf("-i", input))
         limitSec?.let { addAll(listOf("-t", it.toString())) }
         addAll(listOf("-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "${bitrate / 1000}k", "-ac", "2", output))
     }
@@ -135,16 +148,25 @@ object Presets {
     }.joinToString(",")
 
     /** Software decode of the first video stream into raw frames for MediaCodec. */
-    fun decodeArgs(input: String, pipe: String, filter: String, pixFmt: String, limitSec: Double? = null) = buildList {
+    fun decodeArgs(input: String, pipe: String, filter: String, pixFmt: String, limitSec: Double? = null, startSec: Double = 0.0) = buildList {
         // Keep frames in stored orientation (w×h as probed); the muxer gets the rotation as a hint.
         // Without this, portrait clips came out as h×w and were read as garbage.
-        addAll(listOf("-hide_banner", "-y", "-noautorotate", "-i", input))
+        addAll(listOf("-hide_banner", "-y", "-noautorotate"))
+        seek(startSec)
+        addAll(listOf("-i", input))
         limitSec?.let { addAll(listOf("-t", it.toString())) }
         addAll(listOf("-map", "0:v:0", "-an", "-sn", "-dn",
             "-vf", filter, "-f", "rawvideo", "-pix_fmt", pixFmt, pipe))
     }
 
     /** Stream copy: MediaMuxer's video + FFmpeg's AAC + the source's metadata, index at the front. */
+    /** One upright preview frame at [atSec], 360 px high, as JPEG. */
+    fun frameArgs(input: String, atSec: Double, output: String) = buildList {
+        addAll(listOf("-hide_banner", "-y"))
+        seek(atSec)
+        addAll(listOf("-i", input, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=-2:360", "-q:v", "4", output))
+    }
+
     fun remuxArgs(video: String, audio: String?, source: String, output: String, rotation: Int = 0, hevc: Boolean = true): List<String> = buildList {
         addAll(listOf("-hide_banner", "-y"))
         // -display_rotation is counter-clockwise; rotation is clockwise.
@@ -157,5 +179,48 @@ object Presets {
         addAll(listOf("-c", "copy", "-map_metadata", if (audio != null) "2" else "1"))
         if (hevc) addAll(listOf("-tag:v", "hvc1"))
         addAll(listOf("-movflags", "+faststart+use_metadata_tags", output))
+    }
+}
+
+/** Free choice of codec and resolution (Settings → "Choose codec and resolution separately"). */
+enum class Codec(val label: String, val tag: String, val mime: String, val tenBit: Boolean) {
+    HEVC10("H.265 10-bit", "h265-10", MediaFormat.MIMETYPE_VIDEO_HEVC, true),
+    HEVC8("H.265 8-bit", "h265", MediaFormat.MIMETYPE_VIDEO_HEVC, false),
+    AVC("H.264", "h264", MediaFormat.MIMETYPE_VIDEO_AVC, false),
+}
+
+enum class Resolution(val label: String, val tag: String, val shortSide: Int?) {
+    ORIGINAL("Original", "orig", null),
+    P1080("1080p", "1080p", 1080),
+    P720("720p", "720p", 720),
+}
+
+data class Custom(val codec: Codec, val resolution: Resolution) {
+    val label get() = "${codec.label} ${resolution.label}"
+    val suffix get() = "${codec.tag}_${resolution.tag}"
+}
+
+object CustomSpecs {
+    /** Bit/s at 50 fps; scaled linearly with frame rate (min 0.6×). */
+    private fun baseBitrate(codec: Codec, shortSide: Int): Long {
+        val hevc = when {
+            shortSide >= 1600 -> 45_000_000L
+            shortSide >= 1000 -> 15_000_000L
+            shortSide >= 700 -> 6_000_000L
+            else -> 3_000_000L
+        }
+        return if (codec == Codec.AVC) hevc * 3 / 2 else hevc
+    }
+
+    fun spec(c: Custom, info: ClipInfo): OutputSpec {
+        val (w, h) = c.resolution.shortSide?.let { Presets.fitShortSide(info.width, info.height, it) }
+            ?: ((info.width / 2 * 2) to (info.height / 2 * 2))
+        val fps = if (c.codec == Codec.AVC) Presets.reducedFps(info.fps, max = 60.5) else info.fps
+        val scale = (fps / 50.0).coerceIn(0.6, 2.0)
+        val bitrate = (baseBitrate(c.codec, minOf(w, h)) * scale).toLong()
+        return OutputSpec(
+            Preset.PHONE, c.codec.mime, w, h, fps, bitrate,
+            if (minOf(w, h) <= 720) 128_000 else 192_000, c.codec.tenBit,
+        )
     }
 }

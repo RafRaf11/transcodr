@@ -12,6 +12,13 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.height
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -84,14 +91,35 @@ class MainActivity : ComponentActivity() {
                 val jobs by Jobs.all.collectAsState()
                 var report by remember { mutableStateOf(crash) }
                 val prefs = remember { getSharedPreferences("ui", MODE_PRIVATE) }
+                val settings = remember { Settings(this) }
+                var technicalNames by remember { mutableStateOf(settings.technicalNames) }
+                var showSettings by remember { mutableStateOf(false) }
+                var separateChoice by remember { mutableStateOf(settings.separateChoice) }
+                var customChoice by remember { mutableStateOf(settings.custom) }
+                val custom = if (separateChoice) customChoice else null
+                if (showSettings) {
+                    SettingsScreen(
+                        technicalNames = technicalNames,
+                        onTechnicalNames = { technicalNames = it; settings.technicalNames = it },
+                        separateChoice = separateChoice,
+                        onSeparateChoice = { separateChoice = it; settings.separateChoice = it },
+                        version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
+                        onClose = { showSettings = false },
+                    )
+                    return@MaterialTheme
+                }
                 var preset by remember {
                     mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
                 }
                 fun wanted(j: Job) = j.state == JobState.Ready && j.info != null &&
-                    (preset != Preset.PHONE || j.info.playsOnPhone == false)
+                    (custom != null || preset != Preset.PHONE || j.info.playsOnPhone == false)
                 Screen(
                     jobs = jobs,
                     preset = preset,
+                    custom = custom,
+                    onCustom = { customChoice = it; settings.custom = it },
+                    technicalNames = technicalNames,
+                    onSettings = { showSettings = true },
                     onPreset = { preset = it; prefs.edit().putString("preset", it.name).apply() },
                     pending = jobs.count(::wanted),
                     crashReport = report,
@@ -102,7 +130,7 @@ class MainActivity : ComponentActivity() {
                     onDismissReport = { report = null },
                     onAdd = { pick.launch(arrayOf("video/*")) },
                     onConvert = { id ->
-                        Jobs.update(id) { it.copy(test = false, preset = preset, state = JobState.Queued) }
+                        Jobs.update(id) { it.copy(test = false, preset = preset, custom = custom, state = JobState.Queued) }
                         TranscodeService.start(this)
                     },
                     onTest = { id ->
@@ -111,7 +139,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onConvertAll = {
                         jobs.filter(::wanted)
-                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, preset = preset, state = JobState.Queued) } }
+                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, preset = preset, custom = custom, state = JobState.Queued) } }
                         TranscodeService.start(this)
                     },
                     onCancel = { job ->
@@ -177,6 +205,10 @@ class MainActivity : ComponentActivity() {
 private fun Screen(
     jobs: List<Job>,
     preset: Preset,
+    custom: Custom?,
+    onCustom: (Custom) -> Unit,
+    technicalNames: Boolean,
+    onSettings: () -> Unit,
     onPreset: (Preset) -> Unit,
     pending: Int,
     crashReport: String?,
@@ -193,20 +225,28 @@ private fun Screen(
     onOpen: (Uri) -> Unit,
 ) {
     Column(
-        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Preset.entries.forEach { p ->
-                if (p == preset) Button(onClick = { onPreset(p) }) { Text(p.label) }
-                else OutlinedButton(onClick = { onPreset(p) }) { Text(p.label) }
-            }
+        // Compact header: title + actions in one row, presets as small chips in one row.
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+            Text("Transcodr", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f))
+            if (pending > 1) TextButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
+            Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+                modifier = Modifier.height(36.dp)) { Text("+ Add") }
+            TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
         }
-        Text(preset.description, color = Teal, fontSize = 13.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onAdd) { Text("Add clips") }
-            if (pending > 1) OutlinedButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
+        if (custom != null) {
+            ChipRow(Codec.entries, custom.codec, { it.label }) { onCustom(custom.copy(codec = it)) }
+            ChipRow(Resolution.entries, custom.resolution, { it.label }) { onCustom(custom.copy(resolution = it)) }
+            Text("${custom.label}: original frame rate" + (if (custom.codec == Codec.AVC) " (max 60)" else "") +
+                ", bitrate from resolution and frame rate", color = Teal.copy(alpha = 0.85f), fontSize = 12.sp,
+                maxLines = 2, overflow = TextOverflow.Ellipsis)
+        } else {
+            ChipRow(Preset.entries, preset, { it.chipLabel(technicalNames) }, onPreset)
+            Text(preset.description, color = Teal.copy(alpha = 0.85f), fontSize = 12.sp, maxLines = 2,
+                overflow = TextOverflow.Ellipsis)
         }
         crashReport?.let { r ->
             Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
@@ -223,13 +263,13 @@ private fun Screen(
         }
         if (jobs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Share clips from the gallery or the Creators' App,\nor tap Add clips.",
+                Text("Share clips from the gallery or the Creators' App,\nor tap + Add.",
                     color = Color.White.copy(alpha = 0.6f))
             }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs, key = { it.id }) { job ->
-                JobCard(job, preset, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
+                JobCard(job, preset, custom, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
             }
         }
     }
@@ -239,6 +279,7 @@ private fun Screen(
 private fun JobCard(
     job: Job,
     preset: Preset,
+    custom: Custom?,
     onConvert: (Long) -> Unit,
     onTest: (Long) -> Unit,
     onCancel: (Job) -> Unit,
@@ -252,18 +293,28 @@ private fun JobCard(
         colors = CardDefaults.cardColors(containerColor = NavyCard),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        var trimming by remember(job.id) { mutableStateOf(false) }
+        val editable = job.state == JobState.Ready || job.state == JobState.Cancelled || job.state is JobState.Failed
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
             job.info?.let { info ->
                 Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
                 info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
                 if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
-                    Text(job.preset.label, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+                    Text(job.targetLabel, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
                 }
-                if (job.state == JobState.Ready && preset != Preset.PHONE) {
-                    val spec = Presets.spec(preset, info)
+                job.trim?.let { t ->
+                    Text("✂ ${formatTime(t.start)} – ${formatTime(t.endInclusive)} (${formatTime(t.endInclusive - t.start)})",
+                        color = Amber, fontSize = 13.sp)
+                }
+                if (trimming && editable) {
+                    TrimEditor(job, onTrim = { r -> Jobs.update(job.id) { it.copy(trim = r) } }, onClose = { trimming = false })
+                }
+                val eff = job.effectiveInfo ?: info
+                if (job.state == JobState.Ready && (custom != null || preset != Preset.PHONE || job.trim != null)) {
+                    val spec = custom?.let { CustomSpecs.spec(it, eff) } ?: Presets.spec(preset, eff)
                     Text("→ ${spec.width}×${spec.height} @ ${formatFps(Math.round(spec.fps * 100) / 100.0)} fps, " +
-                        "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * info.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
+                        "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * eff.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
                     spec.warning?.let { Text(it, color = Amber, fontSize = 13.sp) }
                 } else if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
@@ -276,7 +327,7 @@ private fun JobCard(
                 JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
                 is JobState.Running -> {
                     val preparing = s.progress == 0f && s.fps == 0f
-                    val spec = job.info?.let { Presets.spec(job.preset, it) }
+                    val spec = job.spec()
                     ProgressBlock(
                         stage = if (job.test) "Encoder test" else if (preparing) "Preparing audio…" else "Converting",
                         progress = if (preparing) null else s.progress,
@@ -299,7 +350,12 @@ private fun JobCard(
                     JobState.Ready, JobState.Cancelled, is JobState.Failed ->
                         if (job.info != null) Button(onClick = { onConvert(job.id) }) {
                             Text(if (job.state == JobState.Ready) "Convert" else "Retry")
-                        }.also { if (job.info != null) TextButton(onClick = { onTest(job.id) }) { Text("Test") } }
+                        }.also {
+                            if (job.info != null) {
+                                TextButton(onClick = { trimming = !trimming }) { Text(if (trimming) "Close trim" else "Trim") }
+                                TextButton(onClick = { onTest(job.id) }) { Text("Test") }
+                            }
+                        }
                     JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text("Cancel") }
                     is JobState.Done -> {
                         Button(onClick = { onShare(s.output) }) { Text("Share") }
@@ -319,6 +375,28 @@ private fun JobCard(
                     TextButton(onClick = { onRemove(job.id) }) { Text("Remove") }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+    ) {
+        items.forEach { item ->
+            val on = item == selected
+            Text(
+                label(item),
+                color = if (on) Navy else Color.White.copy(alpha = 0.85f),
+                fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(if (on) Teal else NavyCard)
+                    .clickable { onSelect(item) }
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+            )
         }
     }
 }
