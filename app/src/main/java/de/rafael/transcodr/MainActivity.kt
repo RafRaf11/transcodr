@@ -103,6 +103,10 @@ class MainActivity : ComponentActivity() {
                         else startService(TranscodeService.cancelIntent(this, job.id))
                     },
                     onRemove = { Jobs.remove(it) },
+                    onCopyLog = {
+                        getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Transcodr log", Diag.currentLog()))
+                    },
                     onShare = { share(it) },
                     onOpen = { open(it) },
                 )
@@ -164,6 +168,7 @@ private fun Screen(
     onConvertAll: () -> Unit,
     onCancel: (Job) -> Unit,
     onRemove: (Long) -> Unit,
+    onCopyLog: () -> Unit,
     onShare: (Uri) -> Unit,
     onOpen: (Uri) -> Unit,
 ) {
@@ -200,7 +205,7 @@ private fun Screen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs, key = { it.id }) { job ->
-                JobCard(job, onConvert, onCancel, onRemove, onShare, onOpen)
+                JobCard(job, onConvert, onCancel, onRemove, onCopyLog, onShare, onOpen)
             }
         }
     }
@@ -212,6 +217,7 @@ private fun JobCard(
     onConvert: (Long) -> Unit,
     onCancel: (Job) -> Unit,
     onRemove: (Long) -> Unit,
+    onCopyLog: () -> Unit,
     onShare: (Uri) -> Unit,
     onOpen: (Uri) -> Unit,
 ) {
@@ -241,7 +247,7 @@ private fun JobCard(
                 }
                 JobState.Saving -> Text("Saving to gallery…", color = Color.White.copy(alpha = 0.75f))
                 is JobState.Done -> Text("Done · ${formatBytes(s.sizeBytes)} · took ${formatDuration(s.tookSec.toDouble())}" +
-                    " · Movies/Transcodr", color = Teal, fontSize = 13.sp)
+                    " · Movies/Transcodr" + (s.check?.let { "\n$it" } ?: ""), color = Teal, fontSize = 13.sp)
                 is JobState.Failed -> Text("Failed: ${s.message}", color = Amber, fontSize = 12.sp)
                 JobState.Cancelled -> Text("Cancelled", color = Color.White.copy(alpha = 0.6f))
                 JobState.Ready -> {}
@@ -261,6 +267,9 @@ private fun JobCard(
                     else -> {}
                 }
                 Spacer(Modifier.weight(1f))
+                if (job.state is JobState.Done || job.state is JobState.Failed) {
+                    TextButton(onClick = onCopyLog) { Text("Log") }
+                }
                 if (job.state !is JobState.Running && job.state != JobState.Queued && job.state != JobState.Saving) {
                     TextButton(onClick = { onRemove(job.id) }) { Text("Remove") }
                 }

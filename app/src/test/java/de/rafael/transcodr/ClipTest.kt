@@ -49,4 +49,10 @@ class ClipTest {
         assertEquals("High", profileName("h264", "100"))
         assertEquals("Main 10", profileName("hevc", "Main 10"))
     }
+
+    @Test fun keyframeStats() {
+        val csv = "0.000000,K__\n0.020000,___\n1.000000,K__\n1.020000,___\n"
+        val k = KeyframeStats.parse(csv, 3.0)
+        assertEquals(4, k.packets); assertEquals(2, k.keyframes); assertEquals(2.0, k.maxGapSec, 1e-9)
+    }
 }

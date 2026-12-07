@@ -42,6 +42,9 @@ object Diag {
         prefs.edit().putBoolean("open", true).apply()
     }
 
+    fun currentLog(): String =
+        if (::file.isInitialized && file.exists()) file.readText().takeLast(20000) else ""
+
     fun endRun() = prefs.edit().putBoolean("open", false).apply()
 
     /**

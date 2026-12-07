@@ -19,6 +19,7 @@ import android.provider.MediaStore
 import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
 import com.arthenica.ffmpegkit.FFmpegSession
+import com.arthenica.ffmpegkit.FFprobeKit
 import com.arthenica.ffmpegkit.ReturnCode
 import java.io.File
 import java.time.Instant
@@ -149,8 +150,11 @@ class TranscodeService : Service() {
             }
 
             Jobs.setState(job.id, JobState.Saving)
+            val check = runCatching { keyframeCheck(tmp, info.durationSec) }
+                .getOrElse { "check failed: ${describe(it)}" }
+            Diag.log("output check: $check")
             val out = saveToGallery(tmp, outputName(job.name), info)
-            Jobs.setState(job.id, JobState.Done(out, tmp.length(), (System.currentTimeMillis() - started) / 1000))
+            Jobs.setState(job.id, JobState.Done(out, tmp.length(), (System.currentTimeMillis() - started) / 1000, check))
         } catch (e: Throwable) {
             Diag.log("job failed: ${Diag.stack(e)}")
             Jobs.setState(job.id, JobState.Failed(describe(e)))
@@ -159,6 +163,14 @@ class TranscodeService : Service() {
             currentSession = null
             currentJobId = -1
         }
+    }
+
+    /** Reads the packet index only (no decoding), so it takes a second or two. */
+    private fun keyframeCheck(file: File, durationSec: Double): String {
+        val s = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", file.path))
+        return KeyframeStats.parse(s.output ?: "", durationSec).toString()
     }
 
     /** Copies the finished file into Movies/Transcodr, hidden until complete. */

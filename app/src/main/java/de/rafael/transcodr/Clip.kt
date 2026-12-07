@@ -108,3 +108,28 @@ fun profileName(codec: String, profile: String): String {
     }
     return name ?: profile
 }
+
+/** Keyframe check of an encoded file, from ffprobe "pts_time,flags" CSV lines. */
+data class KeyframeStats(val packets: Int, val keyframes: Int, val maxGapSec: Double) {
+    override fun toString() = "$keyframes keyframes in $packets frames, max gap " +
+        String.format(java.util.Locale.ROOT, "%.1f s", maxGapSec)
+
+    companion object {
+        fun parse(csv: String, durationSec: Double): KeyframeStats {
+            var packets = 0
+            val keys = mutableListOf<Double>()
+            for (line in csv.lineSequence()) {
+                val parts = line.trim().split(',')
+                if (parts.size < 2) continue
+                val t = parts[0].toDoubleOrNull() ?: continue
+                packets++
+                if (parts[1].contains('K')) keys += t
+            }
+            keys.sort()
+            var gap = 0.0
+            for (i in 1 until keys.size) gap = maxOf(gap, keys[i] - keys[i - 1])
+            if (keys.isNotEmpty()) gap = maxOf(gap, durationSec - keys.last())
+            return KeyframeStats(packets, keys.size, gap)
+        }
+    }
+}
