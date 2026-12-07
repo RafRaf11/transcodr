@@ -6,8 +6,10 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 
 enum class Preset(val label: String, val suffix: String, val description: String) {
-    PHONE("Phone", "phone", "H.265 10-bit 4:2:0, same resolution and frame rate"),
-    WHATSAPP("WhatsApp HD", "whatsapp", "H.264 720p, 25/30 fps, ≤ 2.4 Mbit/s like WhatsApp HD"),
+    PHONE("Phone 4K", "phone", "H.265 10-bit, same resolution and frame rate, for the gallery"),
+    PHONE_1080("Phone 1080p", "phone1080", "H.265 10-bit 1080p, same frame rate, a third of the size"),
+    WHATSAPP("WhatsApp HD", "whatsapp", "H.264 720p, 25/30 fps, ≤ 2.4 Mbit/s: WhatsApp HD sends it unchanged"),
+    WHATSAPP_DOC("WhatsApp file", "whatsappfile", "H.264 1080p, up to 50/60 fps: send via 📎 → Document, no recompression"),
 }
 
 /** Everything the engine needs to know about the output. Width/height are in stored (unrotated) orientation. */
@@ -39,11 +41,33 @@ object Presets {
     private const val WA_MAX_VIDEO = 2_400_000L
     private const val WA_MIN_VIDEO = 1_000_000L
 
+    /** WhatsApp documents may be up to 2 GB. */
+    const val DOCUMENT_BUDGET_BYTES = 1_900_000_000L
+    private const val DOC_AUDIO = 192_000
+    private const val DOC_MAX_VIDEO = 16_000_000L
+    private const val DOC_MIN_VIDEO = 4_000_000L
+
     fun spec(preset: Preset, info: ClipInfo): OutputSpec = when (preset) {
         Preset.PHONE -> OutputSpec(
             preset, MediaFormat.MIMETYPE_VIDEO_HEVC, info.width, info.height, info.fps,
             phoneBitrate(info), 192_000, tenBit = true,
         )
+        Preset.PHONE_1080 -> {
+            val (w, h) = fitShortSide(info.width, info.height, 1080)
+            OutputSpec(
+                preset, MediaFormat.MIMETYPE_VIDEO_HEVC, w, h, info.fps,
+                phoneBitrate(info.copy(width = w, height = h)), 192_000, tenBit = true,
+            )
+        }
+        Preset.WHATSAPP_DOC -> {
+            val (w, h) = fitShortSide(info.width, info.height, 1080)
+            val fps = reducedFps(info.fps, max = 60.5)
+            val video = budgetBitrate(info.durationSec, DOCUMENT_BUDGET_BYTES, DOC_AUDIO, DOC_MIN_VIDEO, DOC_MAX_VIDEO)
+            val bytes = (video + DOC_AUDIO) / 8.0 * info.durationSec
+            val warning = if (bytes > DOCUMENT_BUDGET_BYTES)
+                "~${formatBytes(bytes.toLong())}: over WhatsApp's 2 GB document limit. Trim it first." else null
+            OutputSpec(preset, MediaFormat.MIMETYPE_VIDEO_AVC, w, h, fps, video, DOC_AUDIO, tenBit = false, warning = warning)
+        }
         Preset.WHATSAPP -> {
             val (w, h) = fitShortSide(info.width, info.height, 720)
             val video = whatsappVideoBitrate(info.durationSec)
@@ -66,16 +90,20 @@ object Presets {
         return even(w * f) to even(h * f)
     }
 
-    /** 50p/100p → 25, 59.94/119.88 → 29.97, 25/30 stay. */
-    fun reducedFps(fps: Double): Double {
-        if (fps <= 30.5) return fps
-        return fps / ceil(fps / 30.5)
+    /** Divides the frame rate by a whole number until it is ≤ [max]: 50p/100p → 25, 59.94 → 29.97 (max 30.5). */
+    fun reducedFps(fps: Double, max: Double = 30.5): Double {
+        if (fps <= max) return fps
+        return fps / ceil(fps / max)
     }
 
-    fun whatsappVideoBitrate(durationSec: Double): Long {
-        if (durationSec <= 0) return WA_MAX_VIDEO
-        val total = WHATSAPP_BUDGET_BYTES * 8 / durationSec * 0.97 // 3 % container/VBR slack
-        return (total - WA_AUDIO).toLong().coerceIn(WA_MIN_VIDEO, WA_MAX_VIDEO)
+    fun whatsappVideoBitrate(durationSec: Double): Long =
+        budgetBitrate(durationSec, WHATSAPP_BUDGET_BYTES, WA_AUDIO, WA_MIN_VIDEO, WA_MAX_VIDEO)
+
+    /** Highest video bitrate in [min, max] that keeps video + audio under [budget] bytes. */
+    fun budgetBitrate(durationSec: Double, budget: Long, audio: Int, min: Long, max: Long): Long {
+        if (durationSec <= 0) return max
+        val total = budget * 8 / durationSec * 0.97 // 3 % container/VBR slack
+        return (total - audio).toLong().coerceIn(min, max)
     }
 
     /** Video bitrate for the phone preset, in bit/s. */

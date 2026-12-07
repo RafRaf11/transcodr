@@ -210,6 +210,7 @@ class TranscodeService : Service() {
         iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
     private fun whatsappNote(preset: Preset, bytes: Long): String = when {
+        preset == Preset.WHATSAPP_DOC -> "\nIn WhatsApp: 📎 → Document, then pick this file"
         preset != Preset.WHATSAPP -> ""
         bytes <= 100_000_000L -> "\nFits WhatsApp HD: share, then pick HD quality"
         else -> "\nOver 100 MB: WhatsApp will compress it again, or send as document"

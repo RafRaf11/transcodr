@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -89,7 +88,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
                 }
                 fun wanted(j: Job) = j.state == JobState.Ready && j.info != null &&
-                    (preset == Preset.WHATSAPP || j.info.playsOnPhone == false)
+                    (preset != Preset.PHONE || j.info.playsOnPhone == false)
                 Screen(
                     jobs = jobs,
                     preset = preset,
@@ -198,7 +197,7 @@ private fun Screen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Preset.entries.forEach { p ->
                 if (p == preset) Button(onClick = { onPreset(p) }) { Text(p.label) }
                 else OutlinedButton(onClick = { onPreset(p) }) { Text(p.label) }
@@ -261,10 +260,10 @@ private fun JobCard(
                 if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
                     Text(job.preset.label, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
                 }
-                if (job.state == JobState.Ready && preset == Preset.WHATSAPP) {
+                if (job.state == JobState.Ready && preset != Preset.PHONE) {
                     val spec = Presets.spec(preset, info)
                     Text("→ ${spec.width}×${spec.height} @ ${formatFps(Math.round(spec.fps * 100) / 100.0)} fps, " +
-                        "${spec.videoBitrate / 1000} kbit/s", color = Teal, fontSize = 13.sp)
+                        "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * info.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
                     spec.warning?.let { Text(it, color = Amber, fontSize = 13.sp) }
                 } else if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
@@ -276,11 +275,19 @@ private fun JobCard(
                 is JobState.ProbeFailed -> Text("Can't read: ${s.message}", color = Amber)
                 JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
                 is JobState.Running -> {
-                    LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
-                    Text(progressText(s.progress, s.fps, s.etaSec),
-                        color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                    val preparing = s.progress == 0f && s.fps == 0f
+                    val spec = job.info?.let { Presets.spec(job.preset, it) }
+                    ProgressBlock(
+                        stage = if (job.test) "Encoder test" else if (preparing) "Preparing audio…" else "Converting",
+                        progress = if (preparing) null else s.progress,
+                        detail = listOfNotNull(
+                            if (s.fps > 0f) String.format(java.util.Locale.ROOT, "%.1f fps", s.fps) else null,
+                            spec?.let { "→ ${it.label}" },
+                        ).joinToString(" · ").ifEmpty { null },
+                        eta = s.etaSec?.let { "${formatDuration(it.toDouble())} left" },
+                    )
                 }
-                JobState.Saving -> Text("Saving to gallery…", color = Color.White.copy(alpha = 0.75f))
+                JobState.Saving -> ProgressBlock("Saving to gallery…", null, null, null)
                 is JobState.Done -> Text("Done · ${formatBytes(s.sizeBytes)} · took ${formatDuration(s.tookSec.toDouble())}" +
                     " · Movies/Transcodr" + (s.check?.let { "\n$it" } ?: ""), color = Teal, fontSize = 13.sp)
                 is JobState.Failed -> Text("Failed: ${s.message}", color = Amber, fontSize = 12.sp)
