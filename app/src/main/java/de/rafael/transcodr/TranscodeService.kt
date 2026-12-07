@@ -16,14 +16,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.MediaStore
-import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
-import com.arthenica.ffmpegkit.FFmpegSession
 import com.arthenica.ffmpegkit.FFprobeKit
-import com.arthenica.ffmpegkit.ReturnCode
 import java.io.File
 import java.time.Instant
-import java.util.concurrent.CountDownLatch
 
 /**
  * Works through [Jobs] one clip at a time. Foreground so Android doesn't kill
@@ -32,7 +28,7 @@ import java.util.concurrent.CountDownLatch
 class TranscodeService : Service() {
 
     @Volatile private var worker: Thread? = null
-    @Volatile private var currentSession: FFmpegSession? = null
+    @Volatile private var currentEngine: Engine? = null
     @Volatile private var currentJobId: Long = -1
     private lateinit var wakeLock: PowerManager.WakeLock
 
@@ -71,7 +67,7 @@ class TranscodeService : Service() {
     private fun cancel(id: Long) {
         val job = Jobs.get(id) ?: return
         if (id == currentJobId) {
-            currentSession?.let { FFmpegKit.cancel(it.sessionId) }
+            currentEngine?.cancel()
         } else if (job.state == JobState.Queued) {
             Jobs.setState(id, JobState.Cancelled)
         }
@@ -98,69 +94,44 @@ class TranscodeService : Service() {
         val info = job.info ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
         currentJobId = job.id
         val started = System.currentTimeMillis()
-        val tmp = File(cacheDir, "out_${job.id}.mp4")
-        tmp.delete()
+        val work = File(cacheDir, "job_${job.id}").apply { deleteRecursively(); mkdirs() }
+        val out = File(work, "out.mp4")
         try {
-            // The output exists twice for a moment (cache, then gallery copy).
-            val need = Presets.estimatedOutputBytes(info) * 2
+            // Muxed file + final file + gallery copy exist at the same time.
+            val need = Presets.estimatedOutputBytes(info) * 3
             val free = StatFs(cacheDir.path).availableBytes
             if (free < need) {
                 Jobs.setState(job.id, JobState.Failed(
                     "Not enough free space: need ~${formatBytes(need)}, have ${formatBytes(free)}"))
                 return
             }
-
             Jobs.setState(job.id, JobState.Running(0f, 0f, null))
-            val input = FFmpegKitConfig.getSafParameterForRead(this, job.uri)
-            val args = Presets.phone(input, tmp.path, info)
-            Diag.log("job ${job.id} ${job.name}: ${info.summary()}")
-            Diag.log("ffmpeg " + args.joinToString(" "))
-            val log = ArrayDeque<String>()
-            val done = CountDownLatch(1)
-            val durationMs = info.durationSec * 1000
+            Diag.log("job ${job.id} ${job.name}: ${info.summary()} transfer=${info.colorTransfer}")
+            val engine = Engine(this) { Diag.log(it) }
+            currentEngine = engine
             var lastNotify = 0L
-            currentSession = FFmpegKit.executeWithArgumentsAsync(
-                args.toTypedArray(),
-                { done.countDown() },
-                { l -> Diag.log("ff: " + l.message.trimEnd()); synchronized(log) { log.addLast(l.message); while (log.size > 40) log.removeFirst() } },
-                { s ->
-                    val p = if (durationMs > 0) (s.time / durationMs).toFloat().coerceIn(0f, 1f) else 0f
-                    val elapsed = (System.currentTimeMillis() - started) / 1000.0
-                    val eta = if (p > 0.02f) ((elapsed / p) - elapsed).toLong() else null
-                    Jobs.setState(job.id, JobState.Running(p, s.videoFps, eta))
-                    val now = System.currentTimeMillis()
-                    if (now - lastNotify > 1000) {
-                        lastNotify = now
-                        notify(job, p, s.videoFps, eta)
-                    }
-                },
-            )
-            done.await()
-            Diag.log("ffmpeg finished: rc=${currentSession?.returnCode}")
-            val session = currentSession!!
-            when {
-                ReturnCode.isCancel(session.returnCode) -> {
-                    Jobs.setState(job.id, JobState.Cancelled); return
-                }
-                !ReturnCode.isSuccess(session.returnCode) -> {
-                    val tail = synchronized(log) { log.joinToString("").lines().filter { it.isNotBlank() }.takeLast(6) }
-                    Jobs.setState(job.id, JobState.Failed(tail.joinToString("\n").ifBlank { "FFmpeg failed (${session.returnCode})" }))
-                    return
-                }
+            val used = engine.run(job.uri, info, work, out) { p, fps ->
+                val elapsed = (System.currentTimeMillis() - started) / 1000.0
+                val eta = if (p > 0.02f) ((elapsed / p) - elapsed).toLong() else null
+                Jobs.setState(job.id, JobState.Running(p, fps, eta))
+                val now = System.currentTimeMillis()
+                if (now - lastNotify > 1000) { lastNotify = now; notify(job, p, fps, eta) }
             }
-
             Jobs.setState(job.id, JobState.Saving)
-            val check = runCatching { keyframeCheck(tmp, info.durationSec) }
+            val check = runCatching { keyframeCheck(out, info.durationSec) }
                 .getOrElse { "check failed: ${describe(it)}" }
             Diag.log("output check: $check")
-            val out = saveToGallery(tmp, outputName(job.name), info)
-            Jobs.setState(job.id, JobState.Done(out, tmp.length(), (System.currentTimeMillis() - started) / 1000, check))
+            val uri = saveToGallery(out, outputName(job.name), info)
+            Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000, "$used · $check"))
+        } catch (e: Engine.Cancelled) {
+            Diag.log("job cancelled")
+            Jobs.setState(job.id, JobState.Cancelled)
         } catch (e: Throwable) {
             Diag.log("job failed: ${Diag.stack(e)}")
             Jobs.setState(job.id, JobState.Failed(describe(e)))
         } finally {
-            tmp.delete()
-            currentSession = null
+            work.deleteRecursively()
+            currentEngine = null
             currentJobId = -1
         }
     }

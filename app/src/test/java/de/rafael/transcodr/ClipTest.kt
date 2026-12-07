@@ -34,11 +34,23 @@ class ClipTest {
         assertEquals(15_000_000L, Presets.phoneBitrate(clip("h264", "yuv422p10le", 1920, 1080)))
     }
 
-    @Test fun phoneArgsKeepMetadataAndUseHardwareHevc() {
-        val a = Presets.phone("in", "out.mp4", clip("h264", "yuv422p10le", fps = 50.0))
-        assertTrue(a.containsAll(listOf("-map_metadata", "hevc_mediacodec", "hvc1")))
-        assertEquals("50", a[a.indexOf("-g") + 1])
-        assertEquals("out.mp4", a.last())
+    @Test fun decodeArgsWriteRawFramesToPipe() {
+        val a = Presets.decodeArgs("in", "/pipe", "p010le")
+        assertEquals("/pipe", a.last())
+        assertEquals("rawvideo", a[a.indexOf("-f") + 1])
+        assertEquals("p010le", a[a.indexOf("-pix_fmt") + 1])
+    }
+
+    @Test fun remuxCopiesAndTakesMetadataFromSource() {
+        val a = Presets.remuxArgs("m.mp4", "src", "o.mp4")
+        assertEquals("copy", a[a.indexOf("-c") + 1])
+        assertEquals("1", a[a.indexOf("-map_metadata") + 1])
+        assertEquals("o.mp4", a.last())
+    }
+
+    @Test fun hlgDetected() {
+        assertTrue(clip("hevc", "yuv422p10le").copy(colorTransfer = "arib-std-b67").isHlg)
+        assertFalse(clip("hevc", "yuv422p10le").copy(colorTransfer = "bt709").isHlg)
     }
 
     @Test fun progressTextDoesNotThrow() =

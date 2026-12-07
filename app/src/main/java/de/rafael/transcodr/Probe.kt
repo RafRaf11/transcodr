@@ -26,6 +26,7 @@ object Probe {
             durationSec = media.duration?.toDoubleOrNull() ?: 0.0,
             sizeBytes = media.size?.toLongOrNull() ?: 0L,
             audioCodec = audio?.codec,
+            colorTransfer = vProps?.optString("color_transfer")?.takeIf { it.isNotBlank() },
             creationTime = media.tags?.optString("creation_time")?.takeIf { it.isNotBlank() },
         )
     }

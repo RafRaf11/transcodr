@@ -12,7 +12,11 @@ data class ClipInfo(
     val sizeBytes: Long,
     val audioCodec: String?,
     val creationTime: String?,   // ISO 8601 from the container, e.g. 2026-11-30T14:02:11.000000Z
+    val colorTransfer: String? = null, // "bt709", "arib-std-b67" (HLG), …
 ) {
+    /** Sony's HLG picture profiles; the output keeps BT.2020/HLG tags then. */
+    val isHlg: Boolean get() = colorTransfer == "arib-std-b67"
+
     val format: PixelFormat get() = PixelFormat.parse(pixFmt)
 
     /**

@@ -1,10 +1,6 @@
 package de.rafael.transcodr
 
-/**
- * FFmpeg argument lists. Engine 1: software decode (any profile, incl. 4:2:2),
- * hardware HEVC encode. FFmpeg's MediaCodec encoder takes 8-bit input only
- * (yuv420p/nv12), so this engine writes 8-bit 4:2:0; 10-bit is Engine 2 (PLAN.md).
- */
+/** FFmpeg argument lists and bitrates for the phone preset (Engine 2, see Engine.kt). */
 object Presets {
 
     /** Video bitrate for the phone preset, in bit/s. */
@@ -18,27 +14,26 @@ object Presets {
         return if (info.fps > 60) base * 4 / 3 else base
     }
 
+    /** Output size guess; the hardware encoder overshoots VBR targets by ~25 %. */
     fun estimatedOutputBytes(info: ClipInfo): Long =
-        ((phoneBitrate(info) + 192_000) / 8.0 * info.durationSec * 1.05).toLong()
+        ((phoneBitrate(info) * 1.3 + 192_000) / 8.0 * info.durationSec).toLong()
 
-    fun phone(input: String, output: String, info: ClipInfo): List<String> {
-        val gop = maxOf(1, Math.round(info.fps).toInt()) // one keyframe per second
-        return buildList {
-            addAll(listOf("-hide_banner", "-y"))
-            addAll(listOf("-i", input))
-            // First video and (if there is one) first audio stream. Sony's
-            // timecode/meta data track is left out on purpose.
-            addAll(listOf("-map", "0:v:0", "-map", "0:a:0?"))
-            addAll(listOf("-map_metadata", "0"))
-            addAll(listOf("-vf", "format=nv12"))
-            addAll(listOf("-c:v", "hevc_mediacodec"))
-            addAll(listOf("-b:v", phoneBitrate(info).toString()))
-            addAll(listOf("-bitrate_mode", "vbr"))
-            addAll(listOf("-g", gop.toString()))
-            addAll(listOf("-tag:v", "hvc1"))
-            addAll(listOf("-c:a", "aac", "-b:a", "192k", "-ac", "2"))
-            addAll(listOf("-movflags", "+faststart+use_metadata_tags"))
-            add(output)
-        }
-    }
+    fun audioArgs(input: String, output: String) = listOf(
+        "-hide_banner", "-y", "-i", input,
+        "-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "192k", "-ac", "2", output,
+    )
+
+    /** Software decode of the first video stream into raw frames for MediaCodec. */
+    fun decodeArgs(input: String, pipe: String, pixFmt: String) = listOf(
+        "-hide_banner", "-y", "-i", input,
+        "-map", "0:v:0", "-an", "-sn", "-dn",
+        "-vf", "format=$pixFmt", "-f", "rawvideo", "-pix_fmt", pixFmt, pipe,
+    )
+
+    /** Stream copy: MediaMuxer's file plus the source's metadata, index at the front. */
+    fun remuxArgs(muxed: String, source: String, output: String) = listOf(
+        "-hide_banner", "-y", "-i", muxed, "-i", source,
+        "-map", "0", "-c", "copy", "-map_metadata", "1",
+        "-tag:v", "hvc1", "-movflags", "+faststart+use_metadata_tags", output,
+    )
 }

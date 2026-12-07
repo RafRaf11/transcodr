@@ -11,9 +11,22 @@ in WhatsApp. Plan and milestones: `PLAN.md`.
 - FFmpeg comes from `dev.ffmpegkit-maintained:ffmpeg-kit-min-gpl:8.1.7` (a
   maintained fork of the retired ffmpeg-kit; package `com.arthenica.ffmpegkit`).
   It includes `hevc_mediacodec`, `h264_mediacodec`, `libx264`, `libx265` and aac.
-- **FFmpeg's `*_mediacodec` encoders take only 8-bit input** (yuv420p/nv12).
-  10-bit HEVC output needs Engine 2 (pipe → Kotlin MediaCodec Main10, P010),
-  see `PLAN.md`.
+- **Engine 2 is the only engine** (`Engine.kt`): FFmpeg decodes to raw
+  P010 (or NV12) into a named pipe, Kotlin feeds MediaCodec HEVC (Main10 when
+  the encoder offers P010), MediaMuxer writes the MP4, then FFmpeg stream-copies
+  it with `-map_metadata` from the source and `+faststart`.
+- **Why not `hevc_mediacodec`:** it only takes 8-bit input, and on the S23 it
+  wrote VPS/SPS/PPS only into the first frame (`global headers: 0kB`). The
+  gallery froze on every seek although keyframes came every 1 s (verified
+  2026-12-07 on a real 4K50 4:2:2 clip).
+- ffmpeg-kit closes a SAF descriptor after one FFmpeg call: get a fresh
+  `getSafParameterForRead` for every call.
+- The fork's POM omits `com.arthenica:smart-exception-java`; without it
+  `FFmpegKitConfig` fails to load.
+- Every finished job shows a keyframe check, and the Log button copies the run
+  log (`Diag.kt`). After a crash the app shows Android's exit reason.
+- Measured on the S23 (Engine 1, 2026-12-07): 4K50 H.264 4:2:2 decodes at
+  ~7–9 fps, so 31 s of footage takes ~3 min.
 - Output: temp file in `cacheDir`, then a copy into MediaStore
   `Movies/Transcodr` (`IS_PENDING`, `DATE_TAKEN` from `creation_time`).
 - Pure logic (`Clip.kt`, `Presets.kt`) is unit-tested without Android. Keep it

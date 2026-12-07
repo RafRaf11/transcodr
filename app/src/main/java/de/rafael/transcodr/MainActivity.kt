@@ -177,7 +177,7 @@ private fun Screen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Phone preset · H.265 4:2:0, same resolution and frame rate",
+        Text("Phone preset · H.265 10-bit 4:2:0, same resolution and frame rate",
             color = Teal, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onAdd) { Text("Add clips") }
