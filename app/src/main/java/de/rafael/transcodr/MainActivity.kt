@@ -113,31 +113,59 @@ class MainActivity : ComponentActivity() {
 
     /** Moves the camera original to the bin (system confirmation dialog). */
     private fun trashOriginal(job: Job) {
-        val media = mediaUriOf(job)
-        if (media == null) {
-            Toast.makeText(this, "Can't find the original in the gallery. Share it from the gallery app to use this.", Toast.LENGTH_LONG).show()
-            return
+        // createTrashRequest only takes MediaStore item URIs (…/video/media/<id>); shared or
+        // picked URIs often aren't (picker, documents, other apps' providers) and made it throw.
+        val candidates = mediaUriCandidates(job)
+        Diag.log("trash ${job.name}: uri=${job.uri} candidates=$candidates")
+        for (media in candidates) {
+            try {
+                val pi = MediaStore.createTrashRequest(contentResolver, listOf(media), true)
+                trashJobId = job.id
+                trashRequest.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+                return
+            } catch (e: Exception) {
+                Diag.log("trash request for $media failed: ${describe(e)}")
+            }
         }
-        trashJobId = job.id
-        val pi = MediaStore.createTrashRequest(contentResolver, listOf(media), true)
-        trashRequest.launch(IntentSenderRequest.Builder(pi.intentSender).build())
+        val needsAccess = checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED
+        if (needsAccess) {
+            trashJobId = job.id
+            trashAccess.launch(Manifest.permission.READ_MEDIA_VIDEO)
+        } else {
+            Toast.makeText(this, "Can't find the original in the gallery", Toast.LENGTH_LONG).show()
+        }
     }
 
-    /** The MediaStore entry behind a shared/picked URI, if there is one. */
-    private fun mediaUriOf(job: Job): Uri? {
-        val uri = job.uri
-        if (uri.authority == MediaStore.AUTHORITY) return uri
-        runCatching { MediaStore.getMediaUri(this, uri) }.getOrNull()?.let { return it }
-        // Shared through another app's FileProvider: look it up by name and size (needs video access).
-        if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) != PackageManager.PERMISSION_GRANTED) return null
-        val size = job.info?.sizeBytes ?: return null
-        contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID),
-            "${MediaStore.Video.Media.DISPLAY_NAME} = ? AND ${MediaStore.Video.Media.SIZE} = ?",
-            arrayOf(job.name, size.toString()), null)?.use { c ->
-            if (c.moveToFirst()) return ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0))
-        }
-        return null
+    /** Asked only when the original can't be found otherwise; retries the lookup by name and size. */
+    private val trashAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        val job = Jobs.get(trashJobId)
+        if (ok && job != null) trashOriginal(job)
+        else Toast.makeText(this, "Needs access to videos to find the original", Toast.LENGTH_LONG).show()
     }
+
+    /** MediaStore item URIs that may be the job's original, best guess first. */
+    private fun mediaUriCandidates(job: Job): List<Uri> = buildList {
+        val uri = job.uri
+        fun isItem(u: Uri) = u.authority == MediaStore.AUTHORITY && u.lastPathSegment?.toLongOrNull() != null &&
+            u.pathSegments.none { it.contains("picker") }
+        if (isItem(uri)) add(uri)
+        runCatching { MediaStore.getMediaUri(this@MainActivity, uri) }.getOrNull()?.takeIf(::isItem)?.let(::add)
+        // Shared through a picker or another app's provider: look it up by name and size (needs video access).
+        if (checkSelfPermission(Manifest.permission.READ_MEDIA_VIDEO) == PackageManager.PERMISSION_GRANTED) {
+            val size = job.info?.sizeBytes
+            runCatching {
+                contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.SIZE),
+                    "${MediaStore.Video.Media.DISPLAY_NAME} = ?", arrayOf(job.name), null)?.use { c ->
+                    while (c.moveToNext()) {
+                        // Size from ffprobe can differ slightly from MediaStore's; accept within 1 %.
+                        val s = c.getLong(1)
+                        if (size == null || kotlin.math.abs(s - size) <= size / 100)
+                            add(ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, c.getLong(0)))
+                    }
+                }
+            }
+        }
+    }.distinct()
 
     private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
         uris.forEach { uri ->
