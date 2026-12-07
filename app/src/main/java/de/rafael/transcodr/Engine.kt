@@ -63,8 +63,8 @@ class Engine(
 
     /** Converts [input] to [out]. Returns a short description of the encoder used. */
     fun run(
-        input: Uri, info: ClipInfo, work: File, out: File,
-        mode: Mode = Mode.IMAGE10,
+        input: Uri, info: ClipInfo, spec: OutputSpec, work: File, out: File,
+        mode: Mode = if (spec.tenBit) Mode.IMAGE10 else Mode.IMAGE8,
         limitSec: Double? = null,
         onProgress: (progress: Float, fps: Float) -> Unit,
     ): String {
@@ -73,13 +73,14 @@ class Engine(
         try {
             if (info.audioCodec != null) {
                 onProgress(0f, 0f)
-                ffmpeg(Presets.audioArgs(saf(input), audio.path, limitSec), "audio")
+                ffmpeg(Presets.audioArgs(saf(input), audio.path, spec.audioBitrate, limitSec), "audio")
             }
-            val enc = pickEncoder(info.width, info.height, mode.tenBit)
-                ?: error("No hardware HEVC encoder for ${info.width}×${info.height} (${mode.label})")
-            encode(input, info, enc, mode, limitSec, muxed, onProgress)
-            ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path, info.rotation), "remux")
-            return (if (mode.tenBit) "H.265 10-bit" else "H.265 8-bit") + if (info.isHlg) " HLG" else ""
+            val enc = pickEncoder(spec.mime, spec.width, spec.height, mode.tenBit)
+                ?: error("No hardware ${spec.mime} encoder for ${spec.width}×${spec.height} (${mode.label})")
+            encode(input, info, spec, enc, mode, limitSec, muxed, onProgress)
+            ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path,
+                info.rotation, hevc = spec.mime == MediaFormat.MIMETYPE_VIDEO_HEVC), "remux")
+            return spec.label + if (info.isHlg && mode.tenBit) " HLG" else ""
         } finally {
             audio.delete(); muxed.delete()
         }
@@ -87,13 +88,13 @@ class Engine(
 
     // ---------------------------------------------------------------- encoder
 
-    private fun pickEncoder(w: Int, h: Int, tenBit: Boolean): String? {
+    private fun pickEncoder(mime: String, w: Int, h: Int, tenBit: Boolean): String? {
         val p010 = CodecCapabilities.COLOR_FormatYUVP010
         val flex = CodecCapabilities.COLOR_FormatYUV420Flexible
         for (ci in MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos) {
             if (!ci.isEncoder || ci.isSoftwareOnly) continue
-            if (ci.supportedTypes.none { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, true) }) continue
-            val caps = ci.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC)
+            if (ci.supportedTypes.none { it.equals(mime, true) }) continue
+            val caps = ci.getCapabilitiesForType(mime)
             if (caps.videoCapabilities?.isSizeSupported(w, h) != true) continue
             if (tenBit) {
                 val main10 = caps.profileLevels.any { it.profile == CodecProfileLevel.HEVCProfileMain10 }
@@ -106,28 +107,33 @@ class Engine(
     }
 
     private fun encode(
-        input: Uri, info: ClipInfo, encName: String, mode: Mode, limitSec: Double?,
+        input: Uri, info: ClipInfo, spec: OutputSpec, encName: String, mode: Mode, limitSec: Double?,
         muxedFile: File, onProgress: (Float, Float) -> Unit,
     ) {
-        val w = info.width; val h = info.height
+        val w = spec.width; val h = spec.height
         val bps = if (mode.tenBit) 2 else 1
         val pixFmt = if (mode.tenBit) "p010le" else "nv12"
         val frameBytes = w * h * bps * 3 / 2
         val seconds = limitSec?.let { minOf(it, info.durationSec) } ?: info.durationSec
-        val totalFrames = (info.fps * seconds).coerceAtLeast(1.0)
-        log("encoder $encName, mode ${mode.label}, frame $frameBytes B, rotation ${info.rotation}")
+        val totalFrames = (spec.fps * seconds).coerceAtLeast(1.0)
+        log("encoder $encName, ${spec.label} ${w}×$h @ ${spec.fps} fps, ${spec.videoBitrate / 1000} kbit/s, " +
+            "mode ${mode.label}, frame $frameBytes B, rotation ${info.rotation}")
+        val avcHigh = spec.mime == MediaFormat.MIMETYPE_VIDEO_AVC && MediaCodecList(MediaCodecList.REGULAR_CODECS)
+            .codecInfos.first { it.name == encName }.getCapabilitiesForType(spec.mime)
+            .profileLevels.any { it.profile == CodecProfileLevel.AVCProfileHigh }
 
-        val format = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_HEVC, w, h).apply {
+        val format = MediaFormat.createVideoFormat(spec.mime, w, h).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, when (mode) {
                 Mode.SURFACE10 -> CodecCapabilities.COLOR_FormatSurface
                 Mode.IMAGE8 -> CodecCapabilities.COLOR_FormatYUV420Flexible
                 else -> CodecCapabilities.COLOR_FormatYUVP010
             })
-            setInteger(MediaFormat.KEY_BIT_RATE, Presets.phoneBitrate(info).toInt())
+            setInteger(MediaFormat.KEY_BIT_RATE, spec.videoBitrate.toInt())
             setInteger(MediaFormat.KEY_BITRATE_MODE, MediaCodecInfo.EncoderCapabilities.BITRATE_MODE_VBR)
-            setFloat(MediaFormat.KEY_FRAME_RATE, info.fps.toFloat())
+            setFloat(MediaFormat.KEY_FRAME_RATE, spec.fps.toFloat())
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
             if (mode.tenBit) setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.HEVCProfileMain10)
+            if (avcHigh) setInteger(MediaFormat.KEY_PROFILE, CodecProfileLevel.AVCProfileHigh)
             if (info.isHlg && mode.tenBit) {
                 setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT2020)
                 setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_HLG)
@@ -179,7 +185,7 @@ class Engine(
         val done = CountDownLatch(1)
         val ffLog = ArrayDeque<String>()
         session = FFmpegKit.executeWithArgumentsAsync(
-            Presets.decodeArgs(saf(input), pipe, pixFmt, limitSec).toTypedArray(),
+            Presets.decodeArgs(saf(input), pipe, Presets.filter(info, spec, pixFmt), pixFmt, limitSec).toTypedArray(),
             {
                 // If FFmpeg died before opening the pipe, our open() would block forever.
                 if (!readerOpen.get()) Thread { runCatching { FileOutputStream(pipe).close() } }
@@ -206,7 +212,7 @@ class Engine(
                         if (limitSec != null && !eof) runCatching { dumpLuma(frame, w, h, bps, mode.label) }
                             .onFailure { log("dump failed: ${describe(it)}") }
                     }
-                    val ptsUs = pts(frames, info.fps)
+                    val ptsUs = pts(frames, spec.fps)
                     if (writer != null) {
                         if (eof) { codec.signalEndOfInputStream(); break }
                         val img = writer.dequeueInputImage()

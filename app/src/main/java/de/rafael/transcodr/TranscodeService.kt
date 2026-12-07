@@ -105,7 +105,7 @@ class TranscodeService : Service() {
                 Diag.log("test ${mode.label}")
                 val engine = Engine(this) { Diag.log(it) }
                 currentEngine = engine
-                engine.run(job.uri, info, work, out, mode, limitSec = 2.0) { p, fps ->
+                engine.run(job.uri, info, Presets.spec(Preset.PHONE, info), work, out, mode, limitSec = 2.0) { p, fps ->
                     Jobs.setState(job.id, JobState.Running((i + p) / modes.size, fps, null))
                 }
                 val check = runCatching { keyframeCheck(out, 2.0) }.getOrElse { describe(it) }
@@ -136,7 +136,8 @@ class TranscodeService : Service() {
         val out = File(work, "out.mp4")
         try {
             // Muxed file + final file + gallery copy exist at the same time.
-            val need = Presets.estimatedOutputBytes(info) * 3
+            val spec = Presets.spec(job.preset, info)
+            val need = Presets.estimatedOutputBytes(spec, info.durationSec) * 3
             val free = StatFs(cacheDir.path).availableBytes
             if (free < need) {
                 Jobs.setState(job.id, JobState.Failed(
@@ -148,7 +149,7 @@ class TranscodeService : Service() {
             val engine = Engine(this) { Diag.log(it) }
             currentEngine = engine
             var lastNotify = 0L
-            val used = engine.run(job.uri, info, work, out) { p, fps ->
+            val used = engine.run(job.uri, info, spec, work, out) { p, fps ->
                 val elapsed = (System.currentTimeMillis() - started) / 1000.0
                 val eta = if (p > 0.02f) ((elapsed / p) - elapsed).toLong() else null
                 Jobs.setState(job.id, JobState.Running(p, fps, eta))
@@ -159,8 +160,9 @@ class TranscodeService : Service() {
             val check = runCatching { keyframeCheck(out, info.durationSec) }
                 .getOrElse { "check failed: ${describe(it)}" }
             Diag.log("output check: $check")
-            val uri = saveToGallery(out, outputName(job.name), info)
-            Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000, "$used · $check"))
+            val uri = saveToGallery(out, outputName(job.name, job.preset), info)
+            Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000,
+                "$used · $check" + whatsappNote(job.preset, out.length())))
         } catch (e: Engine.Cancelled) {
             Diag.log("job cancelled")
             Jobs.setState(job.id, JobState.Cancelled)
@@ -207,8 +209,14 @@ class TranscodeService : Service() {
     private fun takenMillis(iso: String?): Long? =
         iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
-    private fun outputName(source: String): String =
-        source.substringBeforeLast('.') + "_phone.mp4"
+    private fun whatsappNote(preset: Preset, bytes: Long): String = when {
+        preset != Preset.WHATSAPP -> ""
+        bytes <= 100_000_000L -> "\nFits WhatsApp HD: share, then pick HD quality"
+        else -> "\nOver 100 MB: WhatsApp will compress it again, or send as document"
+    }
+
+    private fun outputName(source: String, preset: Preset): String =
+        source.substringBeforeLast('.') + "_${preset.suffix}.mp4"
 
     private fun notify(job: Job, progress: Float, fps: Float, eta: Long?) {
         val thermal = getSystemService(PowerManager::class.java).currentThermalStatus

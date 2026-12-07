@@ -26,6 +26,7 @@ data class Job(
     val state: JobState = JobState.Probing,
     /** Encoder test: 2 s in every Engine.Mode, each saved separately. */
     val test: Boolean = false,
+    val preset: Preset = Preset.PHONE,
 )
 
 /** In-memory queue shared by the UI and the service (same process). */
