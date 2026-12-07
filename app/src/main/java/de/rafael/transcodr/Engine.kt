@@ -66,6 +66,8 @@ class Engine(
         input: Uri, info: ClipInfo, spec: OutputSpec, work: File, out: File,
         mode: Mode = if (spec.tenBit) Mode.IMAGE10 else Mode.IMAGE8,
         limitSec: Double? = null,
+        startSec: Double = 0.0,
+        diagnostics: Boolean = false,
         onProgress: (progress: Float, fps: Float) -> Unit,
     ): String {
         val audio = File(work, "audio.m4a")
@@ -73,11 +75,11 @@ class Engine(
         try {
             if (info.audioCodec != null) {
                 onProgress(0f, 0f)
-                ffmpeg(Presets.audioArgs(saf(input), audio.path, spec.audioBitrate, limitSec), "audio")
+                ffmpeg(Presets.audioArgs(saf(input), audio.path, spec.audioBitrate, limitSec, startSec), "audio")
             }
             val enc = pickEncoder(spec.mime, spec.width, spec.height, mode.tenBit)
                 ?: error("No hardware ${spec.mime} encoder for ${spec.width}×${spec.height} (${mode.label})")
-            encode(input, info, spec, enc, mode, limitSec, muxed, onProgress)
+            encode(input, info, spec, enc, mode, limitSec, startSec, diagnostics, muxed, onProgress)
             ffmpeg(Presets.remuxArgs(muxed.path, audio.takeIf { it.exists() }?.path, saf(input), out.path,
                 info.rotation, hevc = spec.mime == MediaFormat.MIMETYPE_VIDEO_HEVC), "remux")
             return spec.label + if (info.isHlg && mode.tenBit) " HLG" else ""
@@ -107,7 +109,7 @@ class Engine(
     }
 
     private fun encode(
-        input: Uri, info: ClipInfo, spec: OutputSpec, encName: String, mode: Mode, limitSec: Double?,
+        input: Uri, info: ClipInfo, spec: OutputSpec, encName: String, mode: Mode, limitSec: Double?, startSec: Double, diagnostics: Boolean,
         muxedFile: File, onProgress: (Float, Float) -> Unit,
     ) {
         val w = spec.width; val h = spec.height
@@ -185,7 +187,7 @@ class Engine(
         val done = CountDownLatch(1)
         val ffLog = ArrayDeque<String>()
         session = FFmpegKit.executeWithArgumentsAsync(
-            Presets.decodeArgs(saf(input), pipe, Presets.filter(info, spec, pixFmt), pixFmt, limitSec).toTypedArray(),
+            Presets.decodeArgs(saf(input), pipe, Presets.filter(info, spec, pixFmt), pixFmt, limitSec, startSec).toTypedArray(),
             {
                 // If FFmpeg died before opening the pipe, our open() would block forever.
                 if (!readerOpen.get()) Thread { runCatching { FileOutputStream(pipe).close() } }
@@ -209,7 +211,7 @@ class Engine(
                     val eof = got < frameBytes
                     if (frames == 0L) {
                         log("first read: $got of $frameBytes bytes; head ${frame.take(16).joinToString(" ") { "%02x".format(it) }}")
-                        if (limitSec != null && !eof) runCatching { dumpLuma(frame, w, h, bps, mode.label) }
+                        if (diagnostics && !eof) runCatching { dumpLuma(frame, w, h, bps, mode.label) }
                             .onFailure { log("dump failed: ${describe(it)}") }
                     }
                     val ptsUs = pts(frames, spec.fps)

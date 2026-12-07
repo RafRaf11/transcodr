@@ -121,8 +121,15 @@ object Presets {
     fun estimatedOutputBytes(spec: OutputSpec, durationSec: Double): Long =
         ((spec.videoBitrate * 1.3 + spec.audioBitrate) / 8.0 * durationSec).toLong()
 
-    fun audioArgs(input: String, output: String, bitrate: Int, limitSec: Double? = null) = buildList {
-        addAll(listOf("-hide_banner", "-y", "-i", input))
+    /** "-ss" before "-i": FFmpeg seeks to the keyframe before and decodes up to the exact time. */
+    private fun MutableList<String>.seek(startSec: Double) {
+        if (startSec > 0) addAll(listOf("-ss", String.format(Locale.ROOT, "%.3f", startSec)))
+    }
+
+    fun audioArgs(input: String, output: String, bitrate: Int, limitSec: Double? = null, startSec: Double = 0.0) = buildList {
+        addAll(listOf("-hide_banner", "-y"))
+        seek(startSec)
+        addAll(listOf("-i", input))
         limitSec?.let { addAll(listOf("-t", it.toString())) }
         addAll(listOf("-map", "0:a:0", "-vn", "-c:a", "aac", "-b:a", "${bitrate / 1000}k", "-ac", "2", output))
     }
@@ -135,16 +142,25 @@ object Presets {
     }.joinToString(",")
 
     /** Software decode of the first video stream into raw frames for MediaCodec. */
-    fun decodeArgs(input: String, pipe: String, filter: String, pixFmt: String, limitSec: Double? = null) = buildList {
+    fun decodeArgs(input: String, pipe: String, filter: String, pixFmt: String, limitSec: Double? = null, startSec: Double = 0.0) = buildList {
         // Keep frames in stored orientation (w×h as probed); the muxer gets the rotation as a hint.
         // Without this, portrait clips came out as h×w and were read as garbage.
-        addAll(listOf("-hide_banner", "-y", "-noautorotate", "-i", input))
+        addAll(listOf("-hide_banner", "-y", "-noautorotate"))
+        seek(startSec)
+        addAll(listOf("-i", input))
         limitSec?.let { addAll(listOf("-t", it.toString())) }
         addAll(listOf("-map", "0:v:0", "-an", "-sn", "-dn",
             "-vf", filter, "-f", "rawvideo", "-pix_fmt", pixFmt, pipe))
     }
 
     /** Stream copy: MediaMuxer's video + FFmpeg's AAC + the source's metadata, index at the front. */
+    /** One upright preview frame at [atSec], 360 px high, as JPEG. */
+    fun frameArgs(input: String, atSec: Double, output: String) = buildList {
+        addAll(listOf("-hide_banner", "-y"))
+        seek(atSec)
+        addAll(listOf("-i", input, "-map", "0:v:0", "-frames:v", "1", "-vf", "scale=-2:360", "-q:v", "4", output))
+    }
+
     fun remuxArgs(video: String, audio: String?, source: String, output: String, rotation: Int = 0, hevc: Boolean = true): List<String> = buildList {
         addAll(listOf("-hide_banner", "-y"))
         // -display_rotation is counter-clockwise; rotation is clockwise.

@@ -105,7 +105,7 @@ class TranscodeService : Service() {
                 Diag.log("test ${mode.label}")
                 val engine = Engine(this) { Diag.log(it) }
                 currentEngine = engine
-                engine.run(job.uri, info, Presets.spec(Preset.PHONE, info), work, out, mode, limitSec = 2.0) { p, fps ->
+                engine.run(job.uri, info, Presets.spec(Preset.PHONE, info), work, out, mode, limitSec = 2.0, diagnostics = true) { p, fps ->
                     Jobs.setState(job.id, JobState.Running((i + p) / modes.size, fps, null))
                 }
                 val check = runCatching { keyframeCheck(out, 2.0) }.getOrElse { describe(it) }
@@ -128,7 +128,7 @@ class TranscodeService : Service() {
     }
 
     private fun runJob(job: Job) {
-        val info = job.info ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
+        val info = job.effectiveInfo ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
         if (job.test) { currentJobId = job.id; try { runTest(job, info) } finally { currentJobId = -1 }; return }
         currentJobId = job.id
         val started = System.currentTimeMillis()
@@ -149,7 +149,8 @@ class TranscodeService : Service() {
             val engine = Engine(this) { Diag.log(it) }
             currentEngine = engine
             var lastNotify = 0L
-            val used = engine.run(job.uri, info, spec, work, out) { p, fps ->
+            val used = engine.run(job.uri, info, spec, work, out,
+                limitSec = job.trim?.let { info.durationSec }, startSec = job.trimStart) { p, fps ->
                 val elapsed = (System.currentTimeMillis() - started) / 1000.0
                 val eta = if (p > 0.02f) ((elapsed / p) - elapsed).toLong() else null
                 Jobs.setState(job.id, JobState.Running(p, fps, eta))
@@ -160,7 +161,7 @@ class TranscodeService : Service() {
             val check = runCatching { keyframeCheck(out, info.durationSec) }
                 .getOrElse { "check failed: ${describe(it)}" }
             Diag.log("output check: $check")
-            val uri = saveToGallery(out, outputName(job.name, job.preset), info)
+            val uri = saveToGallery(out, outputName(job.name, job.preset), info, job.trimStart)
             Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000,
                 "$used · $check" + whatsappNote(job.preset, out.length())))
         } catch (e: Engine.Cancelled) {
@@ -185,13 +186,13 @@ class TranscodeService : Service() {
     }
 
     /** Copies the finished file into Movies/Transcodr, hidden until complete. */
-    private fun saveToGallery(file: File, name: String, info: ClipInfo): Uri {
+    private fun saveToGallery(file: File, name: String, info: ClipInfo, startSec: Double = 0.0): Uri {
         val values = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
             put(MediaStore.Video.Media.RELATIVE_PATH, "${Environment.DIRECTORY_MOVIES}/Transcodr")
             put(MediaStore.Video.Media.IS_PENDING, 1)
-            takenMillis(info.creationTime)?.let { put(MediaStore.Video.Media.DATE_TAKEN, it) }
+            takenMillis(info.creationTime)?.let { put(MediaStore.Video.Media.DATE_TAKEN, it + (startSec * 1000).toLong()) }
         }
         val resolver = contentResolver
         val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), values)

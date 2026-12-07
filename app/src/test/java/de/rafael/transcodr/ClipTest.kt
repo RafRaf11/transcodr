@@ -157,4 +157,17 @@ class ClipTest {
         val v = Presets.budgetBitrate(1200.0, Presets.DOCUMENT_BUDGET_BYTES, 192_000, 4_000_000, 16_000_000)
         assertTrue((v + 192_000) / 8.0 * 1200 <= Presets.DOCUMENT_BUDGET_BYTES)
     }
+
+    @Test fun trimSeeksBeforeInput() {
+        val a = Presets.decodeArgs("in", "/pipe", "format=nv12", "nv12", limitSec = 10.0, startSec = 3.25)
+        assertEquals("3.250", a[a.indexOf("-ss") + 1])
+        assertTrue(a.indexOf("-ss") < a.indexOf("-i"))
+        assertEquals("10.0", a[a.indexOf("-t") + 1])
+        assertFalse(Presets.audioArgs("in", "o", 128_000).contains("-ss"))
+    }
+
+    @Test fun times() {
+        assertEquals("1:05.3", formatTime(65.26))
+        assertEquals("0:00.0", formatTime(0.0))
+    }
 }

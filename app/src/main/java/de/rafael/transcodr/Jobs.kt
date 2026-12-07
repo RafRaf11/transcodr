@@ -27,7 +27,13 @@ data class Job(
     /** Encoder test: 2 s in every Engine.Mode, each saved separately. */
     val test: Boolean = false,
     val preset: Preset = Preset.PHONE,
-)
+    /** Trim range in seconds; null = whole clip. */
+    val trim: ClosedFloatingPointRange<Double>? = null,
+) {
+    /** The clip as it will be converted: duration shortened to the trim. */
+    val effectiveInfo: ClipInfo? get() = info?.let { i -> trim?.let { i.copy(durationSec = it.endInclusive - it.start) } ?: i }
+    val trimStart: Double get() = trim?.start ?: 0.0
+}
 
 /** In-memory queue shared by the UI and the service (same process). */
 object Jobs {

@@ -252,6 +252,8 @@ private fun JobCard(
         colors = CardDefaults.cardColors(containerColor = NavyCard),
         modifier = Modifier.fillMaxWidth(),
     ) {
+        var trimming by remember(job.id) { mutableStateOf(false) }
+        val editable = job.state == JobState.Ready || job.state == JobState.Cancelled || job.state is JobState.Failed
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
             job.info?.let { info ->
@@ -260,10 +262,18 @@ private fun JobCard(
                 if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
                     Text(job.preset.label, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
                 }
-                if (job.state == JobState.Ready && preset != Preset.PHONE) {
-                    val spec = Presets.spec(preset, info)
+                job.trim?.let { t ->
+                    Text("✂ ${formatTime(t.start)} – ${formatTime(t.endInclusive)} (${formatTime(t.endInclusive - t.start)})",
+                        color = Amber, fontSize = 13.sp)
+                }
+                if (trimming && editable) {
+                    TrimEditor(job, onTrim = { r -> Jobs.update(job.id) { it.copy(trim = r) } }, onClose = { trimming = false })
+                }
+                val eff = job.effectiveInfo ?: info
+                if (job.state == JobState.Ready && (preset != Preset.PHONE || job.trim != null)) {
+                    val spec = Presets.spec(preset, eff)
                     Text("→ ${spec.width}×${spec.height} @ ${formatFps(Math.round(spec.fps * 100) / 100.0)} fps, " +
-                        "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * info.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
+                        "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * eff.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
                     spec.warning?.let { Text(it, color = Amber, fontSize = 13.sp) }
                 } else if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
@@ -276,7 +286,7 @@ private fun JobCard(
                 JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
                 is JobState.Running -> {
                     val preparing = s.progress == 0f && s.fps == 0f
-                    val spec = job.info?.let { Presets.spec(job.preset, it) }
+                    val spec = job.effectiveInfo?.let { Presets.spec(job.preset, it) }
                     ProgressBlock(
                         stage = if (job.test) "Encoder test" else if (preparing) "Preparing audio…" else "Converting",
                         progress = if (preparing) null else s.progress,
@@ -299,7 +309,12 @@ private fun JobCard(
                     JobState.Ready, JobState.Cancelled, is JobState.Failed ->
                         if (job.info != null) Button(onClick = { onConvert(job.id) }) {
                             Text(if (job.state == JobState.Ready) "Convert" else "Retry")
-                        }.also { if (job.info != null) TextButton(onClick = { onTest(job.id) }) { Text("Test") } }
+                        }.also {
+                            if (job.info != null) {
+                                TextButton(onClick = { trimming = !trimming }) { Text(if (trimming) "Close trim" else "Trim") }
+                                TextButton(onClick = { onTest(job.id) }) { Text("Test") }
+                            }
+                        }
                     JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text("Cancel") }
                     is JobState.Done -> {
                         Button(onClick = { onShare(s.output) }) { Text("Share") }
