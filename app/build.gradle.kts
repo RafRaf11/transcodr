@@ -11,8 +11,8 @@ android {
         applicationId = "de.rafael.transcodr"
         minSdk = 34
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1"
+        versionCode = 2
+        versionName = "0.1.1"
         // The S23 is arm64; dropping x86_64 halves the APK.
         ndk { abiFilters += "arm64-v8a" }
     }
@@ -46,6 +46,8 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     // Maintained fork of the retired ffmpeg-kit; same API. GPL variant (x264/x265).
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-min-gpl:8.1.7")
+    // FFmpegKitConfig needs this at runtime, but the fork's POM doesn't declare it.
+    implementation("com.arthenica:smart-exception-java:0.2.1")
 
     testImplementation("junit:junit:4.13.2")
 }

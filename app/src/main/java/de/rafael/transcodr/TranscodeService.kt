@@ -141,8 +141,8 @@ class TranscodeService : Service() {
             Jobs.setState(job.id, JobState.Saving)
             val out = saveToGallery(tmp, outputName(job.name), info)
             Jobs.setState(job.id, JobState.Done(out, tmp.length(), (System.currentTimeMillis() - started) / 1000))
-        } catch (e: Exception) {
-            Jobs.setState(job.id, JobState.Failed(e.message ?: e.toString()))
+        } catch (e: Throwable) {
+            Jobs.setState(job.id, JobState.Failed(describe(e)))
         } finally {
             tmp.delete()
             currentSession = null

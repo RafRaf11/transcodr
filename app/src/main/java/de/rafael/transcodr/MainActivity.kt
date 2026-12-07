@@ -115,7 +115,7 @@ class MainActivity : ComponentActivity() {
         thread(name = "probe") {
             Probe.run(this, uri).fold(
                 onSuccess = { info -> Jobs.update(job.id) { it.copy(info = info, state = JobState.Ready) } },
-                onFailure = { e -> Jobs.setState(job.id, JobState.ProbeFailed(e.message ?: e.toString())) },
+                onFailure = { e -> Jobs.setState(job.id, JobState.ProbeFailed(describe(e))) },
             )
         }
     }

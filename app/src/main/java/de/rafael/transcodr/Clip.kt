@@ -86,3 +86,8 @@ fun formatBytes(b: Long): String = when {
     b >= 1L shl 20 -> "%.0f MB".format(b / (1L shl 20).toDouble())
     else -> "%.0f KB".format(b / 1024.0)
 }
+
+/** "ExceptionInInitializerError: … ← UnsatisfiedLinkError: …", so a bare class name never hides the cause. */
+fun describe(e: Throwable): String =
+    generateSequence(e) { it.cause }.take(4)
+        .joinToString(" ← ") { "${it.javaClass.simpleName}: ${it.message ?: ""}".trimEnd(':', ' ') }
