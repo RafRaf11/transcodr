@@ -34,10 +34,59 @@ class ClipTest {
         assertEquals(15_000_000L, Presets.phoneBitrate(clip("h264", "yuv422p10le", 1920, 1080)))
     }
 
-    @Test fun phoneArgsKeepMetadataAndUseHardwareHevc() {
-        val a = Presets.phone("in", "out.mp4", clip("h264", "yuv422p10le", fps = 50.0))
-        assertTrue(a.containsAll(listOf("-map_metadata", "hevc_mediacodec", "hvc1")))
-        assertEquals("50", a[a.indexOf("-g") + 1])
-        assertEquals("out.mp4", a.last())
+    @Test fun decodeArgsWriteRawFramesToPipe() {
+        val a = Presets.decodeArgs("in", "/pipe", "p010le")
+        assertEquals("/pipe", a.last())
+        assertEquals("rawvideo", a[a.indexOf("-f") + 1])
+        assertEquals("p010le", a[a.indexOf("-pix_fmt") + 1])
+    }
+
+    @Test fun remuxJoinsVideoAudioAndSourceMetadata() {
+        val a = Presets.remuxArgs("v.mp4", "a.m4a", "src", "o.mp4")
+        assertEquals("copy", a[a.indexOf("-c") + 1])
+        assertEquals("2", a[a.indexOf("-map_metadata") + 1])
+        assertTrue(a.containsAll(listOf("0:v:0", "1:a:0")))
+        assertEquals("o.mp4", a.last())
+        val noAudio = Presets.remuxArgs("v.mp4", null, "src", "o.mp4")
+        assertEquals("1", noAudio[noAudio.indexOf("-map_metadata") + 1])
+        assertFalse(noAudio.contains("1:a:0"))
+    }
+
+    @Test fun hlgDetected() {
+        assertTrue(clip("hevc", "yuv422p10le").copy(colorTransfer = "arib-std-b67").isHlg)
+        assertFalse(clip("hevc", "yuv422p10le").copy(colorTransfer = "bt709").isHlg)
+    }
+
+    @Test fun progressTextDoesNotThrow() =
+        assertEquals("42 % · 12.5 fps · 1:05 left", progressText(0.42f, 12.5f, 65))
+
+    @Test fun profiles() {
+        assertEquals("High 4:2:2", profileName("h264", "122"))
+        assertEquals("High", profileName("h264", "100"))
+        assertEquals("Main 10", profileName("hevc", "Main 10"))
+    }
+
+    @Test fun keyframeStats() {
+        val csv = "0.000000,K__\n0.020000,___\n1.000000,K__\n1.020000,___\n"
+        val k = KeyframeStats.parse(csv, 3.0)
+        assertEquals(4, k.packets); assertEquals(2, k.keyframes); assertEquals(2.0, k.maxGapSec, 1e-9)
+    }
+
+    @Test fun rotation() {
+        assertEquals(90, clockwiseRotation(-90.0))
+        assertEquals(270, clockwiseRotation(90.0))
+        assertEquals(180, clockwiseRotation(180.0))
+        assertEquals(0, clockwiseRotation(null))
+    }
+
+    @Test fun decodeKeepsStoredOrientation() {
+        val a = Presets.decodeArgs("in", "/pipe", "p010le")
+        assertTrue(a.indexOf("-noautorotate") < a.indexOf("-i"))
+    }
+
+    @Test fun remuxSetsRotationOnVideoInput() {
+        val a = Presets.remuxArgs("v.mp4", null, "src", "o.mp4", rotation = 90)
+        assertEquals("270", a[a.indexOf("-display_rotation:v:0") + 1])
+        assertTrue(a.indexOf("-display_rotation:v:0") < a.indexOf("v.mp4"))
     }
 }

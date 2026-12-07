@@ -69,8 +69,8 @@ computes the bitrate from the duration so the file fits under ~95 MB. If even
    phone preset with Engine 1, foreground service with progress and cancel,
    gallery output, share button. Batch queue: multiple clips are processed one
    after another.
-2. **v0.2:** Engine 2 (10-bit hardware) becomes the default, Engine 1 the
-   fallback. Speed measurements on the S23.
+2. **v0.2:** Engine 2 (10-bit hardware) is the only engine. Engine 1 was dropped
+   because seeking froze in its output (parameter sets only in frame 1).
 3. **v0.3:** WhatsApp preset with target size.
 4. **v0.4:** trimming (start/end), resolution toggle 4K/1080p, thermal pause.
 5. Later: S-Log3 LUT (not needed for now).

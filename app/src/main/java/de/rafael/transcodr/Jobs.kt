@@ -13,7 +13,7 @@ sealed interface JobState {
     data object Queued : JobState
     data class Running(val progress: Float, val fps: Float, val etaSec: Long?) : JobState
     data object Saving : JobState
-    data class Done(val output: Uri, val sizeBytes: Long, val tookSec: Long) : JobState
+    data class Done(val output: Uri, val sizeBytes: Long, val tookSec: Long, val check: String?) : JobState
     data class Failed(val message: String) : JobState
     data object Cancelled : JobState
 }
@@ -24,6 +24,8 @@ data class Job(
     val name: String,
     val info: ClipInfo? = null,
     val state: JobState = JobState.Probing,
+    /** Encoder test: 2 s in every Engine.Mode, each saved separately. */
+    val test: Boolean = false,
 )
 
 /** In-memory queue shared by the UI and the service (same process). */

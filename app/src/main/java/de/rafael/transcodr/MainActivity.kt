@@ -1,6 +1,8 @@
 package de.rafael.transcodr
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
@@ -13,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -35,6 +38,9 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -65,6 +71,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        Diag.init(this)
+        val crash = Diag.crashReport(this)
         notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         handleShare(intent)
         setContent {
@@ -75,13 +83,27 @@ class MainActivity : ComponentActivity() {
                 )
             ) {
                 val jobs by Jobs.all.collectAsState()
+                var report by remember { mutableStateOf(crash) }
                 Screen(
                     jobs = jobs,
+                    crashReport = report,
+                    onCopyReport = {
+                        getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Transcodr crash", report))
+                    },
+                    onDismissReport = { report = null },
                     onAdd = { pick.launch(arrayOf("video/*")) },
-                    onConvert = { id -> Jobs.setState(id, JobState.Queued); TranscodeService.start(this) },
+                    onConvert = { id ->
+                        Jobs.update(id) { it.copy(test = false, state = JobState.Queued) }
+                        TranscodeService.start(this)
+                    },
+                    onTest = { id ->
+                        Jobs.update(id) { it.copy(test = true, state = JobState.Queued) }
+                        TranscodeService.start(this)
+                    },
                     onConvertAll = {
                         jobs.filter { it.state == JobState.Ready && it.info?.playsOnPhone == false }
-                            .forEach { Jobs.setState(it.id, JobState.Queued) }
+                            .forEach { j -> Jobs.update(j.id) { it.copy(test = false, state = JobState.Queued) } }
                         TranscodeService.start(this)
                     },
                     onCancel = { job ->
@@ -89,6 +111,10 @@ class MainActivity : ComponentActivity() {
                         else startService(TranscodeService.cancelIntent(this, job.id))
                     },
                     onRemove = { Jobs.remove(it) },
+                    onCopyLog = {
+                        getSystemService(ClipboardManager::class.java)
+                            .setPrimaryClip(ClipData.newPlainText("Transcodr log", Diag.currentLog()))
+                    },
                     onShare = { share(it) },
                     onOpen = { open(it) },
                 )
@@ -115,7 +141,7 @@ class MainActivity : ComponentActivity() {
         thread(name = "probe") {
             Probe.run(this, uri).fold(
                 onSuccess = { info -> Jobs.update(job.id) { it.copy(info = info, state = JobState.Ready) } },
-                onFailure = { e -> Jobs.setState(job.id, JobState.ProbeFailed(e.message ?: e.toString())) },
+                onFailure = { e -> Jobs.setState(job.id, JobState.ProbeFailed(describe(e))) },
             )
         }
     }
@@ -142,11 +168,16 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun Screen(
     jobs: List<Job>,
+    crashReport: String?,
+    onCopyReport: () -> Unit,
+    onDismissReport: () -> Unit,
     onAdd: () -> Unit,
     onConvert: (Long) -> Unit,
+    onTest: (Long) -> Unit,
     onConvertAll: () -> Unit,
     onCancel: (Job) -> Unit,
     onRemove: (Long) -> Unit,
+    onCopyLog: () -> Unit,
     onShare: (Uri) -> Unit,
     onOpen: (Uri) -> Unit,
 ) {
@@ -155,12 +186,25 @@ private fun Screen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-        Text("Phone preset · H.265 4:2:0, same resolution and frame rate",
+        Text("Phone preset · H.265 10-bit 4:2:0, same resolution and frame rate",
             color = Teal, fontSize = 13.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onAdd) { Text("Add clips") }
             val pending = jobs.count { it.state == JobState.Ready && it.info?.playsOnPhone == false }
             if (pending > 1) OutlinedButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
+        }
+        crashReport?.let { r ->
+            Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("The last conversion crashed", color = Amber, fontWeight = FontWeight.SemiBold)
+                    Text(r.lines().take(3).joinToString("\n"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                    Row {
+                        Button(onClick = onCopyReport) { Text("Copy log") }
+                        Spacer(Modifier.width(8.dp))
+                        TextButton(onClick = onDismissReport) { Text("Dismiss") }
+                    }
+                }
+            }
         }
         if (jobs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -170,7 +214,7 @@ private fun Screen(
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             items(jobs, key = { it.id }) { job ->
-                JobCard(job, onConvert, onCancel, onRemove, onShare, onOpen)
+                JobCard(job, onConvert, onTest, onCancel, onRemove, onCopyLog, onShare, onOpen)
             }
         }
     }
@@ -180,8 +224,10 @@ private fun Screen(
 private fun JobCard(
     job: Job,
     onConvert: (Long) -> Unit,
+    onTest: (Long) -> Unit,
     onCancel: (Job) -> Unit,
     onRemove: (Long) -> Unit,
+    onCopyLog: () -> Unit,
     onShare: (Uri) -> Unit,
     onOpen: (Uri) -> Unit,
 ) {
@@ -194,7 +240,7 @@ private fun JobCard(
             Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
             job.info?.let { info ->
                 Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
-                info.profile?.let { Text("Profile: $it", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
+                info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
                 if (job.state == JobState.Ready) {
                     if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
                     else Text("Needs conversion: no hardware decoder for this", color = Amber, fontSize = 13.sp)
@@ -206,23 +252,22 @@ private fun JobCard(
                 JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
                 is JobState.Running -> {
                     LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
-                    Text("${(s.progress * 100).toInt()} % · %.1f fps".format(s.fps) +
-                        (s.etaSec?.let { " · ${formatDuration(it.toDouble())} left" } ?: ""),
+                    Text(progressText(s.progress, s.fps, s.etaSec),
                         color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
                 }
                 JobState.Saving -> Text("Saving to gallery…", color = Color.White.copy(alpha = 0.75f))
                 is JobState.Done -> Text("Done · ${formatBytes(s.sizeBytes)} · took ${formatDuration(s.tookSec.toDouble())}" +
-                    " · Movies/Transcodr", color = Teal, fontSize = 13.sp)
+                    " · Movies/Transcodr" + (s.check?.let { "\n$it" } ?: ""), color = Teal, fontSize = 13.sp)
                 is JobState.Failed -> Text("Failed: ${s.message}", color = Amber, fontSize = 12.sp)
                 JobState.Cancelled -> Text("Cancelled", color = Color.White.copy(alpha = 0.6f))
                 JobState.Ready -> {}
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 when (val s = job.state) {
                     JobState.Ready, JobState.Cancelled, is JobState.Failed ->
                         if (job.info != null) Button(onClick = { onConvert(job.id) }) {
                             Text(if (job.state == JobState.Ready) "Convert" else "Retry")
-                        }
+                        }.also { if (job.info != null) TextButton(onClick = { onTest(job.id) }) { Text("Test") } }
                     JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text("Cancel") }
                     is JobState.Done -> {
                         Button(onClick = { onShare(s.output) }) { Text("Share") }
@@ -231,7 +276,13 @@ private fun JobCard(
                     }
                     else -> {}
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.width(4.dp))
+                if (job.state is JobState.Done || job.state is JobState.Failed) {
+                    TextButton(onClick = onCopyLog) { Text("Log") }
+                }
+                if (job.state is JobState.Done) {
+                    TextButton(onClick = { onTest(job.id) }) { Text("Test") }
+                }
                 if (job.state !is JobState.Running && job.state != JobState.Queued && job.state != JobState.Saving) {
                     TextButton(onClick = { onRemove(job.id) }) { Text("Remove") }
                 }

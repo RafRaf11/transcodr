@@ -26,6 +26,13 @@ object Probe {
             durationSec = media.duration?.toDoubleOrNull() ?: 0.0,
             sizeBytes = media.size?.toLongOrNull() ?: 0L,
             audioCodec = audio?.codec,
+            rotation = clockwiseRotation(
+                vProps?.optJSONArray("side_data_list")?.let { list ->
+                    (0 until list.length()).mapNotNull { list.optJSONObject(it) }
+                        .firstOrNull { it.has("rotation") }?.optDouble("rotation")
+                } ?: vProps?.optJSONObject("tags")?.optString("rotate")?.toDoubleOrNull()?.let { -it }
+            ),
+            colorTransfer = vProps?.optString("color_transfer")?.takeIf { it.isNotBlank() },
             creationTime = media.tags?.optString("creation_time")?.takeIf { it.isNotBlank() },
         )
     }

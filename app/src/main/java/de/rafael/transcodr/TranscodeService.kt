@@ -16,13 +16,10 @@ import android.os.IBinder
 import android.os.PowerManager
 import android.os.StatFs
 import android.provider.MediaStore
-import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.FFmpegKitConfig
-import com.arthenica.ffmpegkit.FFmpegSession
-import com.arthenica.ffmpegkit.ReturnCode
+import com.arthenica.ffmpegkit.FFprobeKit
 import java.io.File
 import java.time.Instant
-import java.util.concurrent.CountDownLatch
 
 /**
  * Works through [Jobs] one clip at a time. Foreground so Android doesn't kill
@@ -31,7 +28,7 @@ import java.util.concurrent.CountDownLatch
 class TranscodeService : Service() {
 
     @Volatile private var worker: Thread? = null
-    @Volatile private var currentSession: FFmpegSession? = null
+    @Volatile private var currentEngine: Engine? = null
     @Volatile private var currentJobId: Long = -1
     private lateinit var wakeLock: PowerManager.WakeLock
 
@@ -39,6 +36,9 @@ class TranscodeService : Service() {
 
     override fun onCreate() {
         super.onCreate()
+        Diag.init(this)
+        Diag.beginRun()
+        Diag.log("service onCreate, SDK ${Build.VERSION.SDK_INT}")
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
             NotificationChannel(CHANNEL, "Conversion progress", NotificationManager.IMPORTANCE_LOW)
@@ -53,9 +53,11 @@ class TranscodeService : Service() {
             cancel(id)
             return START_NOT_STICKY
         }
+        Diag.log("onStartCommand action=${intent?.action}")
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
         startForeground(NOTIF_ID, notification("Starting…", null, -1), type)
+        Diag.log("startForeground ok (type $type)")
         if (worker == null) {
             worker = Thread(::loop, "transcode").also { it.start() }
         }
@@ -65,7 +67,7 @@ class TranscodeService : Service() {
     private fun cancel(id: Long) {
         val job = Jobs.get(id) ?: return
         if (id == currentJobId) {
-            currentSession?.let { FFmpegKit.cancel(it.sessionId) }
+            currentEngine?.cancel()
         } else if (job.state == JobState.Queued) {
             Jobs.setState(id, JobState.Cancelled)
         }
@@ -80,74 +82,104 @@ class TranscodeService : Service() {
             }
         } finally {
             if (wakeLock.isHeld) wakeLock.release()
+            Diag.log("queue empty, stopping")
+            Diag.endRun()
             worker = null
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
         }
     }
 
+    /** Converts the first 2 s once per Engine.Mode and saves each result. */
+    private fun runTest(job: Job, info: ClipInfo) {
+        val started = System.currentTimeMillis()
+        val results = mutableListOf<String>()
+        var last: android.net.Uri? = null
+        var bytes = 0L
+        Jobs.setState(job.id, JobState.Running(0f, 0f, null))
+        val modes = Engine.Mode.entries
+        for ((i, mode) in modes.withIndex()) {
+            val work = File(cacheDir, "test_${job.id}_${mode.label}").apply { deleteRecursively(); mkdirs() }
+            val out = File(work, "out.mp4")
+            try {
+                Diag.log("test ${mode.label}")
+                val engine = Engine(this) { Diag.log(it) }
+                currentEngine = engine
+                engine.run(job.uri, info, work, out, mode, limitSec = 2.0) { p, fps ->
+                    Jobs.setState(job.id, JobState.Running((i + p) / modes.size, fps, null))
+                }
+                val check = runCatching { keyframeCheck(out, 2.0) }.getOrElse { describe(it) }
+                last = saveToGallery(out, job.name.substringBeforeLast('.') + "_test_${mode.label}.mp4", info)
+                bytes += out.length()
+                results += "${mode.label}: ok ($check)"
+            } catch (e: Engine.Cancelled) {
+                Jobs.setState(job.id, JobState.Cancelled); return
+            } catch (e: Throwable) {
+                Diag.log("test ${mode.label} failed: ${Diag.stack(e)}")
+                results += "${mode.label}: FAILED ${describe(e).take(120)}"
+            } finally {
+                work.deleteRecursively(); currentEngine = null
+            }
+        }
+        Diag.log("test results:\n" + results.joinToString("\n"))
+        val summary = "Encoder test, saved as *_test_<mode>.mp4:\n" + results.joinToString("\n")
+        Jobs.setState(job.id, last?.let { JobState.Done(it, bytes, (System.currentTimeMillis() - started) / 1000, summary) }
+            ?: JobState.Failed(summary))
+    }
+
     private fun runJob(job: Job) {
         val info = job.info ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
+        if (job.test) { currentJobId = job.id; try { runTest(job, info) } finally { currentJobId = -1 }; return }
         currentJobId = job.id
         val started = System.currentTimeMillis()
-        val tmp = File(cacheDir, "out_${job.id}.mp4")
-        tmp.delete()
+        val work = File(cacheDir, "job_${job.id}").apply { deleteRecursively(); mkdirs() }
+        val out = File(work, "out.mp4")
         try {
-            // The output exists twice for a moment (cache, then gallery copy).
-            val need = Presets.estimatedOutputBytes(info) * 2
+            // Muxed file + final file + gallery copy exist at the same time.
+            val need = Presets.estimatedOutputBytes(info) * 3
             val free = StatFs(cacheDir.path).availableBytes
             if (free < need) {
                 Jobs.setState(job.id, JobState.Failed(
                     "Not enough free space: need ~${formatBytes(need)}, have ${formatBytes(free)}"))
                 return
             }
-
             Jobs.setState(job.id, JobState.Running(0f, 0f, null))
-            val input = FFmpegKitConfig.getSafParameterForRead(this, job.uri)
-            val args = Presets.phone(input, tmp.path, info)
-            val log = ArrayDeque<String>()
-            val done = CountDownLatch(1)
-            val durationMs = info.durationSec * 1000
+            Diag.log("job ${job.id} ${job.name}: ${info.summary()} transfer=${info.colorTransfer}")
+            val engine = Engine(this) { Diag.log(it) }
+            currentEngine = engine
             var lastNotify = 0L
-            currentSession = FFmpegKit.executeWithArgumentsAsync(
-                args.toTypedArray(),
-                { done.countDown() },
-                { l -> synchronized(log) { log.addLast(l.message); while (log.size > 40) log.removeFirst() } },
-                { s ->
-                    val p = if (durationMs > 0) (s.time / durationMs).toFloat().coerceIn(0f, 1f) else 0f
-                    val elapsed = (System.currentTimeMillis() - started) / 1000.0
-                    val eta = if (p > 0.02f) ((elapsed / p) - elapsed).toLong() else null
-                    Jobs.setState(job.id, JobState.Running(p, s.videoFps, eta))
-                    val now = System.currentTimeMillis()
-                    if (now - lastNotify > 1000) {
-                        lastNotify = now
-                        notify(job, p, s.videoFps, eta)
-                    }
-                },
-            )
-            done.await()
-            val session = currentSession!!
-            when {
-                ReturnCode.isCancel(session.returnCode) -> {
-                    Jobs.setState(job.id, JobState.Cancelled); return
-                }
-                !ReturnCode.isSuccess(session.returnCode) -> {
-                    val tail = synchronized(log) { log.joinToString("").lines().filter { it.isNotBlank() }.takeLast(6) }
-                    Jobs.setState(job.id, JobState.Failed(tail.joinToString("\n").ifBlank { "FFmpeg failed (${session.returnCode})" }))
-                    return
-                }
+            val used = engine.run(job.uri, info, work, out) { p, fps ->
+                val elapsed = (System.currentTimeMillis() - started) / 1000.0
+                val eta = if (p > 0.02f) ((elapsed / p) - elapsed).toLong() else null
+                Jobs.setState(job.id, JobState.Running(p, fps, eta))
+                val now = System.currentTimeMillis()
+                if (now - lastNotify > 1000) { lastNotify = now; notify(job, p, fps, eta) }
             }
-
             Jobs.setState(job.id, JobState.Saving)
-            val out = saveToGallery(tmp, outputName(job.name), info)
-            Jobs.setState(job.id, JobState.Done(out, tmp.length(), (System.currentTimeMillis() - started) / 1000))
-        } catch (e: Exception) {
-            Jobs.setState(job.id, JobState.Failed(e.message ?: e.toString()))
+            val check = runCatching { keyframeCheck(out, info.durationSec) }
+                .getOrElse { "check failed: ${describe(it)}" }
+            Diag.log("output check: $check")
+            val uri = saveToGallery(out, outputName(job.name), info)
+            Jobs.setState(job.id, JobState.Done(uri, out.length(), (System.currentTimeMillis() - started) / 1000, "$used · $check"))
+        } catch (e: Engine.Cancelled) {
+            Diag.log("job cancelled")
+            Jobs.setState(job.id, JobState.Cancelled)
+        } catch (e: Throwable) {
+            Diag.log("job failed: ${Diag.stack(e)}")
+            Jobs.setState(job.id, JobState.Failed(describe(e)))
         } finally {
-            tmp.delete()
-            currentSession = null
+            work.deleteRecursively()
+            currentEngine = null
             currentJobId = -1
         }
+    }
+
+    /** Reads the packet index only (no decoding), so it takes a second or two. */
+    private fun keyframeCheck(file: File, durationSec: Double): String {
+        val s = FFprobeKit.executeWithArguments(arrayOf(
+            "-v", "error", "-select_streams", "v:0",
+            "-show_entries", "packet=pts_time,flags", "-of", "csv=p=0", file.path))
+        return KeyframeStats.parse(s.output ?: "", durationSec).toString()
     }
 
     /** Copies the finished file into Movies/Transcodr, hidden until complete. */
@@ -181,8 +213,7 @@ class TranscodeService : Service() {
     private fun notify(job: Job, progress: Float, fps: Float, eta: Long?) {
         val thermal = getSystemService(PowerManager::class.java).currentThermalStatus
         val hot = if (thermal >= PowerManager.THERMAL_STATUS_SEVERE) " · phone is hot" else ""
-        val text = "${(progress * 100).toInt()} % · %.1f fps".format(fps) +
-            (eta?.let { " · ${formatDuration(it.toDouble())} left" } ?: "") + hot
+        val text = progressText(progress, fps, eta) + hot
         getSystemService(NotificationManager::class.java)
             .notify(NOTIF_ID, notification(job.name, text, (progress * 1000).toInt(), job.id))
     }
