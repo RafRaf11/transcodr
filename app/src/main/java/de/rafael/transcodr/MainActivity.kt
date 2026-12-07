@@ -91,6 +91,18 @@ class MainActivity : ComponentActivity() {
                 val jobs by Jobs.all.collectAsState()
                 var report by remember { mutableStateOf(crash) }
                 val prefs = remember { getSharedPreferences("ui", MODE_PRIVATE) }
+                val settings = remember { Settings(this) }
+                var technicalNames by remember { mutableStateOf(settings.technicalNames) }
+                var showSettings by remember { mutableStateOf(false) }
+                if (showSettings) {
+                    SettingsScreen(
+                        technicalNames = technicalNames,
+                        onTechnicalNames = { technicalNames = it; settings.technicalNames = it },
+                        version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
+                        onClose = { showSettings = false },
+                    )
+                    return@MaterialTheme
+                }
                 var preset by remember {
                     mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
                 }
@@ -99,6 +111,8 @@ class MainActivity : ComponentActivity() {
                 Screen(
                     jobs = jobs,
                     preset = preset,
+                    technicalNames = technicalNames,
+                    onSettings = { showSettings = true },
                     onPreset = { preset = it; prefs.edit().putString("preset", it.name).apply() },
                     pending = jobs.count(::wanted),
                     crashReport = report,
@@ -184,6 +198,8 @@ class MainActivity : ComponentActivity() {
 private fun Screen(
     jobs: List<Job>,
     preset: Preset,
+    technicalNames: Boolean,
+    onSettings: () -> Unit,
     onPreset: (Preset) -> Unit,
     pending: Int,
     crashReport: String?,
@@ -210,6 +226,7 @@ private fun Screen(
             if (pending > 1) TextButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
             Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
                 modifier = Modifier.height(36.dp)) { Text("+ Add") }
+            TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
         }
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -218,7 +235,7 @@ private fun Screen(
             Preset.entries.forEach { p ->
                 val on = p == preset
                 Text(
-                    p.short,
+                    p.chipLabel(technicalNames),
                     color = if (on) Navy else Color.White.copy(alpha = 0.85f),
                     fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier

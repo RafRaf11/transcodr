@@ -5,11 +5,15 @@ import java.util.Locale
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 
-enum class Preset(val label: String, val short: String, val suffix: String, val description: String) {
-    PHONE("Phone 4K", "Phone 4K", "phone4k", "H.265 10-bit, original resolution and frame rate, for the gallery"),
-    PHONE_1080("Phone 1080p", "Phone 1080p", "phone1080p", "H.265 10-bit 1080p, original frame rate, about a third of the size"),
-    WHATSAPP("WhatsApp 720p", "WA 720p", "wa720p", "H.264 720p, 25/30 fps. Send with HD on: WhatsApp keeps it unchanged"),
-    WHATSAPP_DOC("WhatsApp 1080p", "WA 1080p", "wa1080p", "H.264 1080p, up to 50/60 fps. Send via 📎 → Document: no recompression"),
+/**
+ * [short] is the use-case name, [technical] the encoding of the output file;
+ * Settings → "Technical preset names" picks which one the chips show (default technical).
+ */
+enum class Preset(val label: String, val short: String, val technical: String, val suffix: String, val description: String) {
+    PHONE("Phone 4K", "Phone 4K", "H.265 10-bit 4K", "phone4k", "Phone 4K: original resolution and frame rate, for the gallery"),
+    PHONE_1080("Phone 1080p", "Phone 1080p", "H.265 10-bit 1080p", "phone1080p", "Phone 1080p: original frame rate, about a third of the size, for the gallery"),
+    WHATSAPP("WhatsApp 720p", "WA 720p", "H.264 720p", "wa720p", "WhatsApp 720p, 25/30 fps: send with HD on, WhatsApp keeps it unchanged"),
+    WHATSAPP_DOC("WhatsApp 1080p", "WA 1080p", "H.264 1080p", "wa1080p", "WhatsApp 1080p, up to 50/60 fps: send via 📎 → Document, no recompression"),
 }
 
 /** Everything the engine needs to know about the output. Width/height are in stored (unrotated) orientation. */
