@@ -1,0 +1,83 @@
+# Transcodr: plan
+
+Converts Sony a6700 clips on the Galaxy S23 so they play in the gallery and
+can be shared in WhatsApp. Personal app, sideloaded, Kotlin + Compose, arm64 only.
+
+## Interview results (2026-12-07)
+
+| Question | Answer |
+|---|---|
+| Formats recorded | XAVC S **H.264 10-bit 4:2:2** and XAVC HS **H.265** (4:2:0 or 4:2:2) |
+| v1 priority | **Phone playback** preset first, WhatsApp after |
+| Phone preset default | **4K HEVC 10-bit 4:2:0** |
+| S-Log3 | Never or rarely, so no LUT |
+| Transfer | Sony Creators' App, so clips end up in shared storage and the share sheet |
+| PC fallback | Not wanted. Android only |
+
+## The core problem
+
+The S23 has no hardware decoder for **4:2:2** (H.264 or HEVC), so those clips
+must be **decoded in software**, and everything that uses MediaCodec for
+decoding fails (gallery, WhatsApp, Media3 Transformer).
+
+## Technical decisions
+
+- **FFmpeg:** `dev.ffmpegkit-maintained:ffmpeg-kit-min-gpl:8.1.7` from Maven
+  Central. It's a maintained fork of the retired ffmpeg-kit with the same API
+  (`com.arthenica.ffmpegkit`). It contains the H.264/HEVC software decoders,
+  `hevc_mediacodec`/`h264_mediacodec`, `libx264`/`libx265` and native AAC.
+  It's GPL-3.0, which fits because the repo is GPL-3.0.
+- **FFmpeg's MediaCodec encoder only takes 8-bit input** (yuv420p/nv12; checked
+  in `libavcodec/mediacodecenc.c`). So:
+  - **Engine 1 (v0.1):** FFmpeg decodes in software, then hardware HEVC
+    encodes it in **8-bit** 4:2:0 (`hevc_mediacodec`), in one FFmpeg command.
+    It's simple and good for non-Log footage.
+  - **Engine 2 (v0.2), the 10-bit default the user asked for:** FFmpeg decodes
+    and converts to `p010le`, then writes raw frames into a pipe. Kotlin feeds
+    them into MediaCodec HEVC **Main10** (`COLOR_FormatYUVP010`) and gets an
+    HEVC elementary stream. A final FFmpeg remux (`-c copy`) adds the audio
+    (AAC) and metadata. A 4K P010 frame is 24.9 MB, so at about 15 fps decode
+    that's about 370 MB/s through the pipe, which is fine.
+  - `libx265` stays as an "if all else fails" fallback (much too slow for 4K
+    on the phone, maybe 1–2 fps).
+- **Media3 Transformer:** not used. 4:2:0 files already play anyway, so for
+  the phone preset they get a "doesn't need conversion" note.
+- **Output:** first a temp file in the app cache (MP4 needs seekable output,
+  and this keeps half-finished files out of the gallery). Then it's copied into
+  MediaStore `Movies/Transcodr` with `IS_PENDING`, `DATE_TAKEN` taken from the
+  clip's `creation_time`, and `-map_metadata 0`.
+- **Background:** a foreground service (`mediaProcessing`, available from
+  API 35, otherwise `dataSync`), a partial wake lock, a notification with
+  progress and Cancel, and the thermal status shown (pause at SEVERE, later).
+
+## Presets
+
+| Preset | Video | Audio | Container |
+|---|---|---|---|
+| **Phone** (v0.1 8-bit, v0.2 10-bit) | HEVC 4:2:0, same resolution and frame rate, 45 Mbit/s at 4K, 15 at 1080p | AAC 192k stereo | MP4, `hvc1` tag |
+| **WhatsApp** (v0.3) | H.264 8-bit 4:2:0, 720p, 25/30 fps | AAC 128k | MP4, `+faststart` |
+
+WhatsApp limits (official FAQ, checked 2026-12-07): media is **100 MB / 720p**
+(64 MB / 480p on slow connections), documents up to 2 GB. The WhatsApp preset
+computes the bitrate from the duration so the file fits under ~95 MB. If even
+720p at ≥ 1.5 Mbit/s doesn't fit, the app suggests "send as document".
+
+## Milestones
+
+1. **v0.1:** share-in plus file picker, probe (codec, profile, bit depth,
+   chroma, resolution, fps, duration, size), "needs conversion?" detection,
+   phone preset with Engine 1, foreground service with progress and cancel,
+   gallery output, share button. Batch queue: multiple clips are processed one
+   after another.
+2. **v0.2:** Engine 2 (10-bit hardware) becomes the default, Engine 1 the
+   fallback. Speed measurements on the S23.
+3. **v0.3:** WhatsApp preset with target size.
+4. **v0.4:** trimming (start/end), resolution toggle 4K/1080p, thermal pause.
+5. Later: S-Log3 LUT (not needed for now).
+
+## Test plan
+
+Real a6700 clips on the S23: XAVC S 4K 25p 10-bit 4:2:2, 4K 50p, 100p,
+XAVC HS 4:2:2. Check that the output plays in the Samsung gallery, that
+the date is right, that the colours match, and the speed (fps) and
+temperature.

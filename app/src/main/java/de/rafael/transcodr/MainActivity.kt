@@ -1,0 +1,241 @@
+package de.rafael.transcodr
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.provider.OpenableColumns
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlin.concurrent.thread
+
+private val Navy = Color(0xFF0B1626)
+private val NavyCard = Color(0xFF1B3358)
+private val Teal = Color(0xFF4FD1C5)
+private val Amber = Color(0xFFFFC542)
+
+class MainActivity : ComponentActivity() {
+
+    private val pick = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        uris.forEach { uri ->
+            runCatching {
+                contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            addClip(uri)
+        }
+    }
+
+    private val notifPermission =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        handleShare(intent)
+        setContent {
+            MaterialTheme(
+                colorScheme = darkColorScheme(
+                    primary = Teal, onPrimary = Navy, secondary = Amber,
+                    background = Navy, surface = NavyCard,
+                )
+            ) {
+                val jobs by Jobs.all.collectAsState()
+                Screen(
+                    jobs = jobs,
+                    onAdd = { pick.launch(arrayOf("video/*")) },
+                    onConvert = { id -> Jobs.setState(id, JobState.Queued); TranscodeService.start(this) },
+                    onConvertAll = {
+                        jobs.filter { it.state == JobState.Ready && it.info?.playsOnPhone == false }
+                            .forEach { Jobs.setState(it.id, JobState.Queued) }
+                        TranscodeService.start(this)
+                    },
+                    onCancel = { job ->
+                        if (job.state is JobState.Queued) Jobs.setState(job.id, JobState.Cancelled)
+                        else startService(TranscodeService.cancelIntent(this, job.id))
+                    },
+                    onRemove = { Jobs.remove(it) },
+                    onShare = { share(it) },
+                    onOpen = { open(it) },
+                )
+            }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleShare(intent)
+    }
+
+    private fun handleShare(intent: Intent?) {
+        when (intent?.action) {
+            Intent.ACTION_SEND ->
+                intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)?.let(::addClip)
+            Intent.ACTION_SEND_MULTIPLE ->
+                intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM, Uri::class.java)?.forEach(::addClip)
+        }
+    }
+
+    private fun addClip(uri: Uri) {
+        val job = Jobs.add(uri, displayName(uri)) ?: return
+        thread(name = "probe") {
+            Probe.run(this, uri).fold(
+                onSuccess = { info -> Jobs.update(job.id) { it.copy(info = info, state = JobState.Ready) } },
+                onFailure = { e -> Jobs.setState(job.id, JobState.ProbeFailed(e.message ?: e.toString())) },
+            )
+        }
+    }
+
+    private fun displayName(uri: Uri): String =
+        contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { c ->
+            if (c.moveToFirst()) c.getString(0) else null
+        } ?: uri.lastPathSegment ?: "clip.mp4"
+
+    private fun share(uri: Uri) {
+        val send = Intent(Intent.ACTION_SEND)
+            .setType("video/mp4")
+            .putExtra(Intent.EXTRA_STREAM, uri)
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        startActivity(Intent.createChooser(send, null))
+    }
+
+    private fun open(uri: Uri) {
+        startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "video/mp4")
+            .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+    }
+}
+
+@Composable
+private fun Screen(
+    jobs: List<Job>,
+    onAdd: () -> Unit,
+    onConvert: (Long) -> Unit,
+    onConvertAll: () -> Unit,
+    onCancel: (Job) -> Unit,
+    onRemove: (Long) -> Unit,
+    onShare: (Uri) -> Unit,
+    onOpen: (Uri) -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Transcodr", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text("Phone preset · H.265 4:2:0, same resolution and frame rate",
+            color = Teal, fontSize = 13.sp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onAdd) { Text("Add clips") }
+            val pending = jobs.count { it.state == JobState.Ready && it.info?.playsOnPhone == false }
+            if (pending > 1) OutlinedButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
+        }
+        if (jobs.isEmpty()) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text("Share clips from the gallery or the Creators' App,\nor tap Add clips.",
+                    color = Color.White.copy(alpha = 0.6f))
+            }
+        }
+        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(jobs, key = { it.id }) { job ->
+                JobCard(job, onConvert, onCancel, onRemove, onShare, onOpen)
+            }
+        }
+    }
+}
+
+@Composable
+private fun JobCard(
+    job: Job,
+    onConvert: (Long) -> Unit,
+    onCancel: (Job) -> Unit,
+    onRemove: (Long) -> Unit,
+    onShare: (Uri) -> Unit,
+    onOpen: (Uri) -> Unit,
+) {
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = NavyCard),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+            job.info?.let { info ->
+                Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                info.profile?.let { Text("Profile: $it", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
+                if (job.state == JobState.Ready) {
+                    if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
+                    else Text("Needs conversion: no hardware decoder for this", color = Amber, fontSize = 13.sp)
+                }
+            }
+            when (val s = job.state) {
+                JobState.Probing -> Text("Reading file…", color = Color.White.copy(alpha = 0.6f))
+                is JobState.ProbeFailed -> Text("Can't read: ${s.message}", color = Amber)
+                JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
+                is JobState.Running -> {
+                    LinearProgressIndicator(progress = { s.progress }, modifier = Modifier.fillMaxWidth())
+                    Text("${(s.progress * 100).toInt()} % · %.1f fps".format(s.fps) +
+                        (s.etaSec?.let { " · ${formatDuration(it.toDouble())} left" } ?: ""),
+                        color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
+                }
+                JobState.Saving -> Text("Saving to gallery…", color = Color.White.copy(alpha = 0.75f))
+                is JobState.Done -> Text("Done · ${formatBytes(s.sizeBytes)} · took ${formatDuration(s.tookSec.toDouble())}" +
+                    " · Movies/Transcodr", color = Teal, fontSize = 13.sp)
+                is JobState.Failed -> Text("Failed: ${s.message}", color = Amber, fontSize = 12.sp)
+                JobState.Cancelled -> Text("Cancelled", color = Color.White.copy(alpha = 0.6f))
+                JobState.Ready -> {}
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                when (val s = job.state) {
+                    JobState.Ready, JobState.Cancelled, is JobState.Failed ->
+                        if (job.info != null) Button(onClick = { onConvert(job.id) }) {
+                            Text(if (job.state == JobState.Ready) "Convert" else "Retry")
+                        }
+                    JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text("Cancel") }
+                    is JobState.Done -> {
+                        Button(onClick = { onShare(s.output) }) { Text("Share") }
+                        Spacer(Modifier.width(8.dp))
+                        OutlinedButton(onClick = { onOpen(s.output) }) { Text("Play") }
+                    }
+                    else -> {}
+                }
+                Spacer(Modifier.weight(1f))
+                if (job.state !is JobState.Running && job.state != JobState.Queued && job.state != JobState.Saving) {
+                    TextButton(onClick = { onRemove(job.id) }) { Text("Remove") }
+                }
+            }
+        }
+    }
+}

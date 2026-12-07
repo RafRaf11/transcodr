@@ -1,0 +1,43 @@
+package de.rafael.transcodr
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class ClipTest {
+    private fun clip(codec: String, pixFmt: String, w: Int = 3840, h: Int = 2160, fps: Double = 25.0) =
+        ClipInfo(codec, null, pixFmt, w, h, fps, 60.0, 1L shl 30, "pcm_s16be", null)
+
+    @Test fun pixelFormats() {
+        assertEquals(PixelFormat("4:2:2", 10), PixelFormat.parse("yuv422p10le"))
+        assertEquals(PixelFormat("4:2:0", 8), PixelFormat.parse("yuvj420p"))
+        assertEquals(PixelFormat("4:2:0", 10), PixelFormat.parse("p010le"))
+        assertEquals(PixelFormat("4:4:4", 12), PixelFormat.parse("yuv444p12le"))
+    }
+
+    @Test fun xavcS422NeedsConversion() = assertFalse(clip("h264", "yuv422p10le").playsOnPhone)
+    @Test fun xavcS420_8bitPlays() = assertTrue(clip("h264", "yuv420p").playsOnPhone)
+    @Test fun h264_10bit420NeedsConversion() = assertFalse(clip("h264", "yuv420p10le").playsOnPhone)
+    @Test fun xavcHs420Plays() = assertTrue(clip("hevc", "yuv420p10le").playsOnPhone)
+    @Test fun xavcHs422NeedsConversion() = assertFalse(clip("hevc", "yuv422p10le").playsOnPhone)
+
+    @Test fun rates() {
+        assertEquals(50.0, parseRate("50/1"), 1e-9)
+        assertEquals(29.97, parseRate("30000/1001"), 1e-3)
+        assertEquals(0.0, parseRate("0/0"), 1e-9)
+    }
+
+    @Test fun bitrates() {
+        assertEquals(45_000_000L, Presets.phoneBitrate(clip("h264", "yuv422p10le")))
+        assertEquals(60_000_000L, Presets.phoneBitrate(clip("h264", "yuv422p10le", fps = 100.0)))
+        assertEquals(15_000_000L, Presets.phoneBitrate(clip("h264", "yuv422p10le", 1920, 1080)))
+    }
+
+    @Test fun phoneArgsKeepMetadataAndUseHardwareHevc() {
+        val a = Presets.phone("in", "out.mp4", clip("h264", "yuv422p10le", fps = 50.0))
+        assertTrue(a.containsAll(listOf("-map_metadata", "hevc_mediacodec", "hvc1")))
+        assertEquals("50", a[a.indexOf("-g") + 1])
+        assertEquals("out.mp4", a.last())
+    }
+}
