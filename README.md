@@ -1,4 +1,13 @@
-# Transcodr
+<p align="center">
+  <img src="docs/icon.svg" width="112" alt="Transcodr icon: an amber play triangle above a teal line that settles down">
+</p>
+
+<h1 align="center">Transcodr</h1>
+
+<p align="center">
+  <b>Turn Sony a6700 4:2:2 clips into videos your phone can play and share.</b><br>
+  An Android app, using FFmpeg and the phone's hardware encoder.
+</p>
 
 Android app that converts Sony a6700 clips (XAVC S H.264 10-bit 4:2:2,
 XAVC HS H.265 4:2:2) into files a phone can play and share.
