@@ -1,4 +1,13 @@
-# Transcodr
+<p align="center">
+  <img src="docs/icon.svg" width="112" alt="Transcodr icon: an amber play triangle above a teal line that settles down">
+</p>
+
+<h1 align="center">Transcodr</h1>
+
+<p align="center">
+  <b>Turn Sony a6700 4:2:2 clips into videos your phone can play and share.</b><br>
+  An Android app, using FFmpeg and the phone's hardware encoder.
+</p>
 
 Android app that converts Sony a6700 clips (XAVC S H.264 10-bit 4:2:2,
 XAVC HS H.265 4:2:2) into files a phone can play and share.
@@ -6,6 +15,12 @@ XAVC HS H.265 4:2:2) into files a phone can play and share.
 Phones like the Galaxy S23 have no hardware decoder for 4:2:2 video, so the
 gallery, WhatsApp and most editors can't open these clips. Transcodr decodes
 them in software with FFmpeg and encodes with the phone's hardware encoder.
+
+<p>
+  <img src="docs/screenshots/clip.png" width="260" alt="A 4K 100 fps clip from the Sony a6700, with its codec details and the expected output size">
+  <img src="docs/screenshots/converting.png" width="260" alt="The clip converting to H.265 10-bit, with progress, speed and time left">
+  <img src="docs/screenshots/done.png" width="260" alt="Conversion done: 108 MB in Movies/Transcodr, with Share and Play">
+</p>
 
 ## Presets
 
