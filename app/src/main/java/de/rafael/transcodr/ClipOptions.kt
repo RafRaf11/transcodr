@@ -27,10 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Navy = Color(0xFF0B1626)
-private val NavyCard = Color(0xFF1B3358)
-private val Teal = Color(0xFF4FD1C5)
-private val Amber = Color(0xFFFFC542)
 
 /** Colours, stabilisation, 9:16 crop and slow motion for one clip. */
 @Composable
@@ -64,13 +60,13 @@ fun ClipOptions(job: Job, onClose: () -> Unit) {
             fx.crop916?.let { pos ->
                 var p by remember(job.id) { mutableFloatStateOf(pos) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Left", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    Text("Left", color = Ink.copy(alpha = 0.6f), fontSize = 12.sp)
                     Slider(
                         value = p, onValueChange = { p = it }, onValueChangeFinished = { set { it.copy(crop916 = p) } },
                         colors = SliderDefaults.colors(thumbColor = Amber, activeTrackColor = Teal),
                         modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
                     )
-                    Text("Right", color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+                    Text("Right", color = Ink.copy(alpha = 0.6f), fontSize = 12.sp)
                 }
                 Hint("Position of the ${Effects.cropWidth(info)}×${info.height} window in the frame.")
             }
@@ -94,10 +90,10 @@ fun ClipOptions(job: Job, onClose: () -> Unit) {
 }
 
 @Composable
-private fun Label(text: String) = Text(text, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+private fun Label(text: String) = Text(text, color = Ink, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
 
 @Composable
-private fun Hint(text: String) = Text(text, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp)
+private fun Hint(text: String) = Text(text, color = Ink.copy(alpha = 0.6f), fontSize = 12.sp)
 
 @Composable
 private fun <T> Pills(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
@@ -109,7 +105,7 @@ private fun <T> Pills(items: List<T>, selected: T, label: (T) -> String, onSelec
             val on = item == selected
             Text(
                 label(item),
-                color = if (on) Navy else Color.White.copy(alpha = 0.85f),
+                color = if (on) Navy else Ink.copy(alpha = 0.85f),
                 fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier.clip(RoundedCornerShape(50)).background(if (on) Teal else NavyCard)
                     .clickable { onSelect(item) }.padding(horizontal = 12.dp, vertical = 6.dp),

@@ -50,9 +50,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
 
-private val Teal = Color(0xFF4FD1C5)
-private val Amber = Color(0xFFFFC542)
-private val Navy = Color(0xFF0B1626)
 
 /** Preview frames come from FFmpeg: the phone's own decoder can't open 4:2:2 clips. */
 object Frames {
@@ -120,11 +117,11 @@ fun TrimEditor(job: Job, onTrim: (ClosedFloatingPointRange<Double>?) -> Unit, on
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth()) {
-            Text("Start ${formatTime(range.start.toDouble())}", color = Color.White, fontSize = 14.sp)
+            Text("Start ${formatTime(range.start.toDouble())}", color = Ink, fontSize = 14.sp)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(formatTime((range.endInclusive - range.start).toDouble()), color = Teal, fontSize = 14.sp)
             }
-            Text("End ${formatTime(range.endInclusive.toDouble())}", color = Color.White, fontSize = 14.sp)
+            Text("End ${formatTime(range.endInclusive.toDouble())}", color = Ink, fontSize = 14.sp)
         }
         RangeSlider(
             value = range,
@@ -193,11 +190,11 @@ private fun Preview(uri: Uri, atSec: Double, info: ClipInfo, modifier: Modifier)
     val ratio = if (portrait) info.height.toFloat() / info.width else info.width.toFloat() / info.height
     Box(
         modifier.aspectRatio(ratio.coerceIn(0.4f, 2.5f)).heightIn(max = 160.dp)
-            .clip(RoundedCornerShape(8.dp)).background(Color(0xFF1B3358)),
+            .clip(RoundedCornerShape(8.dp)).background(NavyCard),
         contentAlignment = Alignment.Center,
     ) {
         bmp?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        if (loading) Text("…", color = Color.White.copy(alpha = 0.7f), fontSize = 18.sp)
-        else if (bmp == null) Text("no preview", color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+        if (loading) Text("…", color = Ink.copy(alpha = 0.7f), fontSize = 18.sp)
+        else if (bmp == null) Text("no preview", color = Ink.copy(alpha = 0.5f), fontSize = 12.sp)
     }
 }
