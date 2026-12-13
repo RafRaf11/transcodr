@@ -29,10 +29,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Track = Color(0xFF0B1626)
-private val TealDeep = Color(0xFF2A9D93)
-private val Teal = Color(0xFF4FD1C5)
-private val TealLight = Color(0xFFA8F0E8)
 
 /**
  * Nightline-style progress: big percentage and time left on one line, a thick
@@ -51,13 +47,13 @@ fun ProgressBlock(stage: String, progress: Float?, detail: String?, eta: String?
         Row(verticalAlignment = Alignment.Bottom, modifier = Modifier.fillMaxWidth()) {
             Text(
                 if (progress != null) "${(progress * 100).toInt()} %" else stage,
-                color = Color.White, fontSize = if (progress != null) 28.sp else 18.sp,
+                color = Ink, fontSize = if (progress != null) 28.sp else 18.sp,
                 fontWeight = FontWeight.Bold,
             )
             if (progress != null) Text("  $stage", color = Teal, fontSize = 14.sp,
                 modifier = Modifier.weight(1f).padding(bottom = 4.dp))
             else Spacer(Modifier.weight(1f))
-            eta?.let { Text(it, color = Color.White.copy(alpha = 0.75f), fontSize = 14.sp,
+            eta?.let { Text(it, color = Ink.copy(alpha = 0.75f), fontSize = 14.sp,
                 modifier = Modifier.padding(bottom = 4.dp)) }
         }
         Canvas(Modifier.fillMaxWidth().height(12.dp)) {
@@ -82,6 +78,6 @@ fun ProgressBlock(stage: String, progress: Float?, detail: String?, eta: String?
                 )
             }
         }
-        detail?.let { Text(it, color = Color.White.copy(alpha = 0.6f), fontSize = 12.sp) }
+        detail?.let { Text(it, color = Ink.copy(alpha = 0.6f), fontSize = 12.sp) }
     }
 }

@@ -33,9 +33,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-private val Navy = Color(0xFF0B1626)
-private val NavyCard = Color(0xFF1B3358)
-private val Teal = Color(0xFF4FD1C5)
 
 /** App settings, stored in the "ui" SharedPreferences. */
 class Settings(context: Context) {
@@ -91,7 +88,7 @@ fun SettingsScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
             TextButton(onClick = onClose) { Text("‹ Back") }
-            Text("Settings", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            Text("Settings", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
         Section("Automation")
         Toggle(
@@ -127,7 +124,7 @@ fun SettingsScreen(
                 ") instead of " + Preset.entries.joinToString(", ") { it.short } + ".",
             technicalNames, onTechnicalNames, enabled = !separateChoice,
         )
-        Text("Transcodr $version", color = Color.White.copy(alpha = 0.4f), fontSize = 12.sp)
+        Text("Transcodr $version", color = Ink.copy(alpha = 0.4f), fontSize = 12.sp)
     }
 }
 
@@ -141,8 +138,8 @@ private fun Toggle(title: String, text: String, checked: Boolean, onChange: (Boo
     ) {
         Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = Color.White.copy(alpha = alpha), fontWeight = FontWeight.SemiBold)
-                Text(text, color = Color.White.copy(alpha = 0.65f * alpha), fontSize = 13.sp)
+                Text(title, color = Ink.copy(alpha = alpha), fontWeight = FontWeight.SemiBold)
+                Text(text, color = Ink.copy(alpha = 0.65f * alpha), fontSize = 13.sp)
             }
             Spacer(Modifier.width(12.dp))
             Switch(

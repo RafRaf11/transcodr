@@ -47,6 +47,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -61,10 +62,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.concurrent.thread
 
-private val Navy = Color(0xFF0B1626)
-private val NavyCard = Color(0xFF1B3358)
-private val Teal = Color(0xFF4FD1C5)
-private val Amber = Color(0xFFFFC542)
 
 class MainActivity : ComponentActivity() {
 
@@ -181,6 +178,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Palette.dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
         enableEdgeToEdge()
         Diag.init(this)
         val crash = Diag.crashReport(this)
@@ -196,9 +195,12 @@ class MainActivity : ComponentActivity() {
         if (intent?.getBooleanExtra(EXTRA_START_QUEUE, false) == true || Jobs.nextQueued() != null) TranscodeService.start(this)
         setContent {
             MaterialTheme(
-                colorScheme = darkColorScheme(
+                colorScheme = if (Palette.dark) darkColorScheme(
                     primary = Teal, onPrimary = Navy, secondary = Amber,
-                    background = Navy, surface = NavyCard,
+                    background = Navy, surface = NavyCard, onBackground = Ink, onSurface = Ink,
+                ) else lightColorScheme(
+                    primary = Teal, onPrimary = androidx.compose.ui.graphics.Color.White, secondary = Amber,
+                    background = Navy, surface = NavyCard, onBackground = Ink, onSurface = Ink,
                 )
             ) {
                 val jobs by Jobs.all.collectAsState()
@@ -350,7 +352,7 @@ private fun Screen(
     ) {
         // Compact header: title + actions in one row, presets as small chips in one row.
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Transcodr", color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold,
+            Text("Transcodr", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.weight(1f))
             if (pending > 1) TextButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
             Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
@@ -372,7 +374,7 @@ private fun Screen(
             Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("Transcodr crashed last time", color = Amber, fontWeight = FontWeight.SemiBold)
-                    Text(r.lines().take(3).joinToString("\n"), color = Color.White.copy(alpha = 0.75f), fontSize = 12.sp)
+                    Text(r.lines().take(3).joinToString("\n"), color = Ink.copy(alpha = 0.75f), fontSize = 12.sp)
                     Row {
                         Button(onClick = onCopyReport) { Text("Copy log") }
                         Spacer(Modifier.width(8.dp))
@@ -384,7 +386,7 @@ private fun Screen(
         if (jobs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("Share clips from the gallery or the Creators' App,\nor tap + Add.",
-                    color = Color.White.copy(alpha = 0.6f))
+                    color = Ink.copy(alpha = 0.6f))
             }
         }
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -419,12 +421,12 @@ private fun JobCard(
         var options by remember(job.id) { mutableStateOf(false) }
         val editable = job.state == JobState.Ready || job.state == JobState.Cancelled || job.state is JobState.Failed
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(job.name, color = Color.White, fontWeight = FontWeight.SemiBold)
+            Text(job.name, color = Ink, fontWeight = FontWeight.SemiBold)
             job.info?.let { info ->
-                Text(info.summary(), color = Color.White.copy(alpha = 0.75f), fontSize = 13.sp)
-                info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp) }
+                Text(info.summary(), color = Ink.copy(alpha = 0.75f), fontSize = 13.sp)
+                info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Ink.copy(alpha = 0.5f), fontSize = 12.sp) }
                 if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
-                    Text(job.targetLabel, color = Color.White.copy(alpha = 0.5f), fontSize = 12.sp)
+                    Text(job.targetLabel, color = Ink.copy(alpha = 0.5f), fontSize = 12.sp)
                 }
                 job.trim?.let { t ->
                     Text("✂ ${formatTime(t.start)} – ${formatTime(t.endInclusive)} (${formatTime(t.endInclusive - t.start)})",
@@ -441,7 +443,7 @@ private fun JobCard(
                     Text("Sizes: " + Preset.entries.joinToString(" · ") { p ->
                         val sp = Presets.spec(p, eff)
                         "${p.chipLabel(technicalNames)} ~${formatBytes(((sp.videoBitrate + sp.audioBitrate) / 8.0 * eff.durationSec).toLong())}"
-                    }, color = Color.White.copy(alpha = 0.55f), fontSize = 12.sp)
+                    }, color = Ink.copy(alpha = 0.55f), fontSize = 12.sp)
                 }
                 if (job.state == JobState.Ready && (custom != null || preset != Preset.PHONE || job.trim != null || job.effects.any)) {
                     val spec = custom?.let { CustomSpecs.spec(it, eff) } ?: Presets.spec(preset, eff)
@@ -454,9 +456,9 @@ private fun JobCard(
                 }
             }
             when (val s = job.state) {
-                JobState.Probing -> Text("Reading file…", color = Color.White.copy(alpha = 0.6f))
+                JobState.Probing -> Text("Reading file…", color = Ink.copy(alpha = 0.6f))
                 is JobState.ProbeFailed -> Text("Can't read: ${s.message}", color = Amber)
-                JobState.Queued -> Text("Waiting…", color = Color.White.copy(alpha = 0.6f))
+                JobState.Queued -> Text("Waiting…", color = Ink.copy(alpha = 0.6f))
                 is JobState.Running -> {
                     val preparing = s.progress == 0f && s.fps == 0f
                     val spec = job.spec()
@@ -480,7 +482,7 @@ private fun JobCard(
                     " · Movies/Transcodr" + (s.check?.let { "\n$it" } ?: "") +
                     (if (job.originalTrashed) "\nOriginal moved to the bin" else ""), color = Teal, fontSize = 13.sp)
                 is JobState.Failed -> Text("Failed: ${s.message}", color = Amber, fontSize = 12.sp)
-                JobState.Cancelled -> Text("Cancelled", color = Color.White.copy(alpha = 0.6f))
+                JobState.Cancelled -> Text("Cancelled", color = Ink.copy(alpha = 0.6f))
                 JobState.Ready -> {}
             }
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
@@ -527,7 +529,7 @@ private fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSel
             val on = item == selected
             Text(
                 label(item),
-                color = if (on) Navy else Color.White.copy(alpha = 0.85f),
+                color = if (on) Navy else Ink.copy(alpha = 0.85f),
                 fontSize = 13.sp, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Normal,
                 modifier = Modifier
                     .clip(RoundedCornerShape(50))
