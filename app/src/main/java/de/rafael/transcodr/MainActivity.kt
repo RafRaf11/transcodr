@@ -194,8 +194,9 @@ class MainActivity : ComponentActivity() {
             thread(name = "auto-scan") { AutoConvert.startOrNotify(this, AutoConvert.scan(this)) }
         }
         if (intent?.getBooleanExtra(EXTRA_START_QUEUE, false) == true || Jobs.nextQueued() != null) TranscodeService.start(this)
-        setContent {
+        setContent { CompactScale {
             MaterialTheme(
+                typography = compactTypography(),
                 colorScheme = if (Palette.dark) darkColorScheme(
                     primary = Teal, onPrimary = Navy, secondary = Amber,
                     background = Navy, surface = NavyCard, onBackground = Ink, onSurface = Ink,
@@ -273,7 +274,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-    }
+    } }
 
     companion object {
         const val EXTRA_START_QUEUE = "start_queue"
