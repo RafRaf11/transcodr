@@ -53,6 +53,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -193,8 +194,9 @@ class MainActivity : ComponentActivity() {
             thread(name = "auto-scan") { AutoConvert.startOrNotify(this, AutoConvert.scan(this)) }
         }
         if (intent?.getBooleanExtra(EXTRA_START_QUEUE, false) == true || Jobs.nextQueued() != null) TranscodeService.start(this)
-        setContent {
+        setContent { CompactScale {
             MaterialTheme(
+                typography = compactTypography(),
                 colorScheme = if (Palette.dark) darkColorScheme(
                     primary = Teal, onPrimary = Navy, secondary = Amber,
                     background = Navy, surface = NavyCard, onBackground = Ink, onSurface = Ink,
@@ -208,7 +210,7 @@ class MainActivity : ComponentActivity() {
                 val prefs = remember { getSharedPreferences("ui", MODE_PRIVATE) }
                 val settings = remember { Settings(this) }
                 var technicalNames by remember { mutableStateOf(settings.technicalNames) }
-                var showSettings by remember { mutableStateOf(false) }
+                var showSettings by rememberSaveable { mutableStateOf(false) }
                 var separateChoice by remember { mutableStateOf(settings.separateChoice) }
                 var customChoice by remember { mutableStateOf(settings.custom) }
                 val custom = if (separateChoice) customChoice else null
@@ -272,7 +274,7 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
-    }
+    } }
 
     companion object {
         const val EXTRA_START_QUEUE = "start_queue"
@@ -520,7 +522,7 @@ private fun JobCard(
 }
 
 @Composable
-private fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
+internal fun <T> ChipRow(items: List<T>, selected: T, label: (T) -> String, onSelect: (T) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
