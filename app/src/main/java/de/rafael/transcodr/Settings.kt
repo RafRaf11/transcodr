@@ -1,5 +1,6 @@
 package de.rafael.transcodr
 
+import android.app.UiModeManager
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -28,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -90,6 +92,8 @@ fun SettingsScreen(
             TextButton(onClick = onClose) { Text("‹ Back") }
             Text("Settings", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
         }
+        Section("Appearance")
+        ThemeCard()
         Section("Automation")
         Toggle(
             "Convert new clips automatically",
@@ -146,6 +150,29 @@ private fun Toggle(title: String, text: String, checked: Boolean, onChange: (Boo
                 checked = checked, onCheckedChange = onChange, enabled = enabled,
                 colors = SwitchDefaults.colors(checkedTrackColor = Teal, checkedThumbColor = Navy),
             )
+        }
+    }
+}
+
+/** Light / dark / like the phone. Android keeps the choice per app (setApplicationNightMode) and
+ *  restarts the activity in it; the prefs copy is only for showing the current choice. */
+@Composable
+private fun ThemeCard() {
+    val ctx = LocalContext.current
+    val prefs = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
+    val current = remember { prefs.getInt("theme", UiModeManager.MODE_NIGHT_AUTO) }
+    val options = listOf(UiModeManager.MODE_NIGHT_AUTO, UiModeManager.MODE_NIGHT_NO, UiModeManager.MODE_NIGHT_YES)
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = NavyCard),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Light or dark", color = Ink, fontWeight = FontWeight.SemiBold)
+            ChipRow(options, current, { when (it) { UiModeManager.MODE_NIGHT_NO -> "Light"; UiModeManager.MODE_NIGHT_YES -> "Dark"; else -> "Like the phone" } }) {
+                prefs.edit().putInt("theme", it).apply()
+                ctx.getSystemService(UiModeManager::class.java).setApplicationNightMode(it)
+            }
         }
     }
 }

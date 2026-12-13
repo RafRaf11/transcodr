@@ -60,7 +60,7 @@ in WhatsApp. Plan, milestones and **open points**: `PLAN.md`.
 ## Owner's preferences
 
 - Icon follows the Nightline design system (see the memory note / Wattline).
-- Light and dark: the app follows the phone's dark mode. Colours live in `Palette.kt` as
+- Light and dark: Settings → Appearance ("Like the phone" / Light / Dark, `ThemeCard`, applied with `UiModeManager.setApplicationNightMode`, copy in prefs "ui"/"theme"); by default the app follows the phone's dark mode. Colours live in `Palette.kt` as
   getters (Navy = background, NavyCard, Teal, Amber, Ink = text, …), chosen by `Palette.dark`,
   which `MainActivity.onCreate` sets from the configuration (a mode switch recreates the
   activity). Use them instead of `Color.White` or new hex colours.
