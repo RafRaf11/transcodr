@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="128" height="128"><defs><linearGradient id="g" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1B3358"/><stop offset="1" stop-color="#0B1626"/></linearGradient><clipPath id="c"><rect width="108" height="108" rx="26"/></clipPath></defs><g clip-path="url(#c)"><rect width="108" height="108" fill="url(#g)"/>
-<linearGradient id="f" x1="0" y1="56" x2="0" y2="72" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4FD1C5" stop-opacity=".5"/><stop offset="1" stop-color="#4FD1C5" stop-opacity=".06"/></linearGradient>
-<path d="M30,72L30,56C35,56 37,70 44,70C51,70 52,61 58,61C64,61 67,67 72,67C75,67 76,65 78,65L78,72Z" fill="url(#f)"/>
-<path d="M30,56C35,56 37,70 44,70C51,70 52,61 58,61C64,61 67,67 72,67C75,67 76,65 78,65" fill="none" stroke="#4FD1C5" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M45,30L45,58L69,44Z" fill="#FFC542" stroke="#0B1626" stroke-width="2" stroke-linejoin="round"/>
-</g></svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="18 18 72 72">
+<!-- Nightline v2: signal settling · play; same art as the Android launcher icon -->
+<defs><linearGradient id="bg" x1="0" y1="0" x2="108" y2="108" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#1B3358"/><stop offset="1" stop-color="#0B1626"/></linearGradient></defs>
+<rect x="18" y="18" width="72" height="72" rx="16" fill="url(#bg)"/>
+<linearGradient id="f" x1="0" y1="60.0" x2="0" y2="76" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#4FD1C5" stop-opacity=".5"/><stop offset="1" stop-color="#4FD1C5" stop-opacity=".06"/></linearGradient><path d="M30,60 C35,60 37,72 44,72 C51,72 52,65 58,65 C64,65 67,69 72,69 C75,69 76,68 78,68 L78,76 L30,76 Z" fill="url(#f)"/><path d="M30,60 C35,60 37,72 44,72 C51,72 52,65 58,65 C64,65 67,69 72,69 C75,69 76,68 78,68" fill="none" stroke="#4FD1C5" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M46,28.5 L46,55.5 L68,42 Z" fill="#0B1626" stroke="#0B1626" stroke-width="4" stroke-linejoin="round"/><path d="M46,28.5 L46,55.5 L68,42 Z" fill="#FFC542"/>
+</svg>
