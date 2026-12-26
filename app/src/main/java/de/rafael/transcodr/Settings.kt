@@ -1,39 +1,12 @@
 package de.rafael.transcodr
 
-import android.app.UiModeManager
 import android.content.Context
-import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 
 
 /** App settings, stored in the "ui" SharedPreferences. */
@@ -78,106 +51,52 @@ fun SettingsScreen(
     technicalNames: Boolean, onTechnicalNames: (Boolean) -> Unit,
     separateChoice: Boolean, onSeparateChoice: (Boolean) -> Unit,
     autoMode: Boolean, onAutoMode: (Boolean) -> Unit,
-    version: String, onClose: () -> Unit,
+    onClose: () -> Unit,
 ) {
     var charging by remember { mutableStateOf(settings.autoOnlyCharging) }
     var trash by remember { mutableStateOf(settings.offerTrash) }
-    BackHandler(onBack = onClose)
-    Column(
-        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp)
-            .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            TextButton(onClick = onClose) { Text("‹ Back") }
-            Text("Settings", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-        }
-        Section("Appearance")
-        ThemeCard()
-        Section("Automation")
-        Toggle(
-            "Convert new clips automatically",
-            "When new videos appear (e.g. from the Creators' App) that the phone can't play, convert them " +
+    SettingsPage("Transcodr", onClose) {
+        SettingsGroup(tr("Automation", "Automatik")) {
+            SwitchRow(
+            tr("Convert new clips automatically", "Neue Clips automatisch umwandeln"),
+            tr("When new videos appear (e.g. from the Creators' App) that the phone can't play, convert them " +
                 "in the background with the preset currently selected on the main screen. Needs access to videos " +
                 "and, to start without opening the app, unrestricted battery use.",
-            autoMode, onAutoMode,
+                "Neue Videos (z. B. aus der Creators' App), die das Handy nicht abspielen kann, im Hintergrund " +
+                "mit der auf der Startseite gewählten Vorgabe umwandeln. Braucht Zugriff auf Videos und, um ohne " +
+                "Öffnen der App zu starten, uneingeschränkte Akkunutzung."),
+            autoMode, change = onAutoMode,
         )
-        Toggle(
-            "…only while charging",
-            "Wait for the charger before converting automatically.",
-            charging, { charging = it; settings.autoOnlyCharging = it }, enabled = autoMode,
+            SwitchRow(
+            tr("…only while charging", "… nur beim Laden"),
+            tr("Wait for the charger before converting automatically.", "Mit dem automatischen Umwandeln auf das Ladegerät warten."),
+            charging, enabled = autoMode, { charging = it; settings.autoOnlyCharging = it },
         )
-        Toggle(
-            "Offer to move originals to the bin",
-            "After a conversion, the card gets a button to move the camera original to the bin " +
+            SwitchRow(
+            tr("Offer to move originals to the bin", "Originale in den Papierkorb anbieten"),
+            tr("After a conversion, the card gets a button to move the camera original to the bin " +
                 "(recoverable for 30 days). A 4:2:2 original is 3–5× larger than the converted file.",
-            trash, { trash = it; settings.offerTrash = it },
+                "Nach dem Umwandeln erscheint eine Taste, die das Original der Kamera in den Papierkorb legt " +
+                "(30 Tage lang wiederherstellbar). Ein 4:2:2-Original ist 3–5× so groß wie die fertige Datei."),
+            trash, change = { trash = it; settings.offerTrash = it },
         )
-        Section("Presets")
-        Toggle(
-            "Choose codec and resolution separately",
-            "Instead of the four presets, pick a codec (" + Codec.entries.joinToString(", ") { it.label } +
-                ") and a resolution (" + Resolution.entries.joinToString(", ") { it.label } +
-                "). Bitrate follows from both and the frame rate. The WhatsApp size limits only apply to the presets.",
-            separateChoice, onSeparateChoice,
+        }
+        SettingsGroup(tr("Presets", "Vorgaben")) {
+            SwitchRow(
+            tr("Choose codec and resolution separately", "Codec und Auflösung getrennt wählen"),
+            tr("Instead of the four presets, pick a codec (", "Statt der vier Vorgaben einen Codec (") + Codec.entries.joinToString(", ") { it.label } +
+                tr(") and a resolution (", ") und eine Auflösung (") + Resolution.entries.joinToString(", ") { it.label } +
+                tr("). Bitrate follows from both and the frame rate. The WhatsApp size limits only apply to the presets.",
+                    ") wählen. Die Bitrate ergibt sich daraus und aus der Bildrate. Die Größengrenzen von WhatsApp gelten nur für die Vorgaben."),
+            separateChoice, change = onSeparateChoice,
         )
-        Toggle(
-            "Technical preset names",
-            "Show the encoding of the output file (" +
+            SwitchRow(
+            tr("Technical preset names", "Technische Namen der Vorgaben"),
+            tr("Show the encoding of the output file (", "Das Format der fertigen Datei anzeigen (") +
                 Preset.entries.joinToString(", ") { it.technical } +
-                ") instead of " + Preset.entries.joinToString(", ") { it.short } + ".",
-            technicalNames, onTechnicalNames, enabled = !separateChoice,
+                tr(") instead of ", ") statt ") + Preset.entries.joinToString(", ") { it.short } + ".",
+            technicalNames, enabled = !separateChoice, onTechnicalNames,
         )
-        Text("Transcodr $version", color = Ink.copy(alpha = 0.4f), fontSize = 12.sp)
-    }
-}
-
-@Composable
-private fun Toggle(title: String, text: String, checked: Boolean, onChange: (Boolean) -> Unit, enabled: Boolean = true) {
-    val alpha = if (enabled) 1f else 0.45f
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = NavyCard),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Row(Modifier.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(title, color = Ink.copy(alpha = alpha), fontWeight = FontWeight.SemiBold)
-                Text(text, color = Ink.copy(alpha = 0.65f * alpha), fontSize = 13.sp)
-            }
-            Spacer(Modifier.width(12.dp))
-            Switch(
-                checked = checked, onCheckedChange = onChange, enabled = enabled,
-                colors = SwitchDefaults.colors(checkedTrackColor = Teal, checkedThumbColor = Navy),
-            )
         }
     }
 }
-
-/** Light / dark / like the phone. Android keeps the choice per app (setApplicationNightMode) and
- *  restarts the activity in it; the prefs copy is only for showing the current choice. */
-@Composable
-private fun ThemeCard() {
-    val ctx = LocalContext.current
-    val prefs = remember { ctx.getSharedPreferences("ui", Context.MODE_PRIVATE) }
-    val current = remember { prefs.getInt("theme", UiModeManager.MODE_NIGHT_AUTO) }
-    val options = listOf(UiModeManager.MODE_NIGHT_AUTO, UiModeManager.MODE_NIGHT_NO, UiModeManager.MODE_NIGHT_YES)
-    Card(
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = NavyCard),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Light or dark", color = Ink, fontWeight = FontWeight.SemiBold)
-            ChipRow(options, current, { when (it) { UiModeManager.MODE_NIGHT_NO -> "Light"; UiModeManager.MODE_NIGHT_YES -> "Dark"; else -> "Like the phone" } }) {
-                prefs.edit().putInt("theme", it).apply()
-                ctx.getSystemService(UiModeManager::class.java).setApplicationNightMode(it)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Section(title: String) =
-    Text(title.uppercase(), color = Teal, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.padding(top = 8.dp))

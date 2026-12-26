@@ -117,11 +117,11 @@ fun TrimEditor(job: Job, onTrim: (ClosedFloatingPointRange<Double>?) -> Unit, on
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(Modifier.fillMaxWidth()) {
-            Text("Start ${formatTime(range.start.toDouble())}", color = Ink, fontSize = 14.sp)
+            Text(tr("Start ${formatTime(range.start.toDouble())}", "Anfang ${formatTime(range.start.toDouble())}"), color = Ink, fontSize = 14.sp)
             Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
                 Text(formatTime((range.endInclusive - range.start).toDouble()), color = Teal, fontSize = 14.sp)
             }
-            Text("End ${formatTime(range.endInclusive.toDouble())}", color = Ink, fontSize = 14.sp)
+            Text(tr("End ${formatTime(range.endInclusive.toDouble())}", "Ende ${formatTime(range.endInclusive.toDouble())}"), color = Ink, fontSize = 14.sp)
         }
         RangeSlider(
             value = range,
@@ -151,21 +151,21 @@ fun TrimEditor(job: Job, onTrim: (ClosedFloatingPointRange<Double>?) -> Unit, on
             scope.launch {
                 val name = withContext(Dispatchers.IO) { runCatching { Frames.savePhoto(context, job, at) }.getOrNull() }
                 saving = false
-                Toast.makeText(context, name?.let { "Saved Pictures/Transcodr/$it" } ?: "Couldn't save the photo", Toast.LENGTH_SHORT).show()
+                Toast.makeText(context, name?.let { tr("Saved Pictures/Transcodr/$it", "Gespeichert: Pictures/Transcodr/$it") } ?: tr("Couldn't save the photo", "Das Foto ließ sich nicht speichern"), Toast.LENGTH_SHORT).show()
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedButton(onClick = { photo(committed.start.toDouble()) }, modifier = Modifier.weight(1f)) {
-                Text(if (saving) "Saving…" else "📷 Start frame", fontSize = 13.sp)
+                Text(if (saving) tr("Saving…", "Speichert …") else tr("📷 Start frame", "📷 Erstes Bild"), fontSize = 13.sp)
             }
             OutlinedButton(onClick = { photo(maxOf(0.0, committed.endInclusive - 0.1)) }, modifier = Modifier.weight(1f)) {
-                Text(if (saving) "Saving…" else "📷 End frame", fontSize = 13.sp)
+                Text(if (saving) tr("Saving…", "Speichert …") else tr("📷 End frame", "📷 Letztes Bild"), fontSize = 13.sp)
             }
         }
         Row {
-            TextButton(onClick = { commit(0f..dur) }) { Text("Reset") }
+            TextButton(onClick = { commit(0f..dur) }) { Text(tr("Reset", "Zurücksetzen")) }
             Box(Modifier.weight(1f))
-            TextButton(onClick = onClose) { Text("Done") }
+            TextButton(onClick = onClose) { Text(tr("Done", "Fertig")) }
         }
     }
 }
@@ -195,6 +195,6 @@ private fun Preview(uri: Uri, atSec: Double, info: ClipInfo, modifier: Modifier)
     ) {
         bmp?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
         if (loading) Text("…", color = Ink.copy(alpha = 0.7f), fontSize = 18.sp)
-        else if (bmp == null) Text("no preview", color = Ink.copy(alpha = 0.5f), fontSize = 12.sp)
+        else if (bmp == null) Text(tr("no preview", "keine Vorschau"), color = Ink.copy(alpha = 0.5f), fontSize = 12.sp)
     }
 }

@@ -45,7 +45,7 @@ class TranscodeService : Service() {
         Diag.log("service onCreate, SDK ${Build.VERSION.SDK_INT}")
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL, "Conversion progress", NotificationManager.IMPORTANCE_LOW)
+            NotificationChannel(CHANNEL, tr("Conversion progress", "Fortschritt der Umwandlung"), NotificationManager.IMPORTANCE_LOW)
         )
         wakeLock = getSystemService(PowerManager::class.java)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Transcodr:convert")
@@ -60,7 +60,7 @@ class TranscodeService : Service() {
         Diag.log("onStartCommand action=${intent?.action}")
         val type = if (Build.VERSION.SDK_INT >= 35) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROCESSING
         else ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC
-        startForeground(NOTIF_ID, notification("Starting…", null, -1), type)
+        startForeground(NOTIF_ID, notification(tr("Starting…", "Startet …"), null, -1), type)
         Diag.log("startForeground ok (type $type)")
         val want = 1
         while (true) {
@@ -106,16 +106,16 @@ class TranscodeService : Service() {
         val open = PendingIntent.getActivity(
             this, 2, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val nm = getSystemService(NotificationManager::class.java)
-        nm.createNotificationChannel(NotificationChannel(DONE_CHANNEL, "Finished conversions", NotificationManager.IMPORTANCE_DEFAULT))
+        nm.createNotificationChannel(NotificationChannel(DONE_CHANNEL, tr("Finished conversions", "Fertige Umwandlungen"), NotificationManager.IMPORTANCE_DEFAULT))
         nm.notify(DONE_ID, Notification.Builder(this, DONE_CHANNEL)
             .setSmallIcon(R.drawable.ic_launcher_monochrome)
-            .setContentTitle(if (n == 1) "1 clip converted" else "$n clips converted")
-            .setContentText("Saved in Movies/Transcodr")
+            .setContentTitle(if (n == 1) tr("1 clip converted", "1 Clip umgewandelt") else tr("$n clips converted", "$n Clips umgewandelt"))
+            .setContentText(tr("Saved in Movies/Transcodr", "Gespeichert in Movies/Transcodr"))
             .setContentIntent(open).setAutoCancel(true).build())
     }
 
     private fun runJob(job: Job) {
-        val info = job.effectiveInfo ?: return Jobs.setState(job.id, JobState.Failed("Not probed"))
+        val info = job.effectiveInfo ?: return Jobs.setState(job.id, JobState.Failed(tr("Not probed", "Nicht gelesen")))
         val started = System.currentTimeMillis()
         val work = File(cacheDir, "job_${job.id}").apply { deleteRecursively(); mkdirs() }
         val source = job.info!!
@@ -127,7 +127,7 @@ class TranscodeService : Service() {
             val free = StatFs(cacheDir.path).availableBytes
             if (free < need) {
                 Jobs.setState(job.id, JobState.Failed(
-                    "Not enough free space: need ~${formatBytes(need)}, have ${formatBytes(free)}"))
+                    tr("Not enough free space: need ~${formatBytes(need)}, have ${formatBytes(free)}", "Zu wenig Speicher: ~${formatBytes(need)} nötig, ${formatBytes(free)} frei")))
                 return
             }
             Jobs.setState(job.id, JobState.Running(0f, 0f, null))
@@ -216,17 +216,17 @@ class TranscodeService : Service() {
         iso?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
 
     private fun whatsappNote(preset: Preset, bytes: Long): String = when {
-        preset == Preset.WHATSAPP_DOC -> "\nIn WhatsApp: 📎 → Document, then pick this file"
+        preset == Preset.WHATSAPP_DOC -> "\n" + tr("In WhatsApp: 📎 → Document, then pick this file", "In WhatsApp: 📎 → Dokument, dann diese Datei wählen")
         preset != Preset.WHATSAPP -> ""
-        bytes <= 100_000_000L -> "\nFits WhatsApp HD: share, then pick HD quality"
-        else -> "\nOver 100 MB: WhatsApp will compress it again, or send as document"
+        bytes <= 100_000_000L -> "\n" + tr("Fits WhatsApp HD: share, then pick HD quality", "Passt in WhatsApp HD: teilen, dann HD-Qualität wählen")
+        else -> "\n" + tr("Over 100 MB: WhatsApp will compress it again, or send as document", "Über 100 MB: WhatsApp komprimiert es neu, oder als Dokument senden")
     }
 
     private fun outputName(source: String, suffix: String): String =
         source.substringBeforeLast('.') + "_$suffix.mp4"
 
     private fun notify(job: Job, progress: Float, fps: Float, eta: Long?, hotPause: Boolean = false) {
-        val text = if (hotPause) "${(progress * 100).toInt()} % · paused: phone is too hot, continues when cooler"
+        val text = if (hotPause) "${(progress * 100).toInt()} % · " + tr("paused: phone is too hot, continues when cooler", "Pause: Handy ist zu heiß, geht nach dem Abkühlen weiter")
             else progressText(progress, fps, eta)
         getSystemService(NotificationManager::class.java)
             .notify(NOTIF_ID, notification(job.name, text, (progress * 1000).toInt(), job.id))
@@ -247,7 +247,7 @@ class TranscodeService : Service() {
             val cancel = PendingIntent.getService(
                 this, 1, cancelIntent(this, jobId),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
-            b.addAction(Notification.Action.Builder(null, "Cancel", cancel).build())
+            b.addAction(Notification.Action.Builder(null, tr("Cancel", "Abbrechen"), cancel).build())
         }
         return b.build()
     }
