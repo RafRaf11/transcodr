@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
     private val videoPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         if (ok) enableAutoMode() else {
             autoMode.value = false
-            Toast.makeText(this, "Auto mode needs access to videos", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Auto mode needs access to videos", "Die Automatik braucht Zugriff auf Videos"), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -130,7 +130,7 @@ class MainActivity : ComponentActivity() {
             trashJobId = job.id
             trashAccess.launch(Manifest.permission.READ_MEDIA_VIDEO)
         } else {
-            Toast.makeText(this, "Can't find the original in the gallery", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Can't find the original in the gallery", "Das Original ist nicht in der Galerie zu finden"), Toast.LENGTH_LONG).show()
         }
     }
 
@@ -138,7 +138,7 @@ class MainActivity : ComponentActivity() {
     private val trashAccess = registerForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
         val job = Jobs.get(trashJobId)
         if (ok && job != null) trashOriginal(job)
-        else Toast.makeText(this, "Needs access to videos to find the original", Toast.LENGTH_LONG).show()
+        else Toast.makeText(this, tr("Needs access to videos to find the original", "Braucht Zugriff auf Videos, um das Original zu finden"), Toast.LENGTH_LONG).show()
     }
 
     /** MediaStore item URIs that may be the job's original, best guess first. */
@@ -179,8 +179,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        Palette.dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
-            android.content.res.Configuration.UI_MODE_NIGHT_YES
         enableEdgeToEdge()
         Diag.init(this)
         val crash = Diag.crashReport(this)
@@ -195,16 +193,9 @@ class MainActivity : ComponentActivity() {
         }
         if (intent?.getBooleanExtra(EXTRA_START_QUEUE, false) == true || Jobs.nextQueued() != null) TranscodeService.start(this)
         setContent { CompactScale {
-            MaterialTheme(
-                typography = compactTypography(),
-                colorScheme = if (Palette.dark) darkColorScheme(
-                    primary = Teal, onPrimary = Navy, secondary = Amber,
-                    background = Navy, surface = NavyCard, onBackground = Ink, onSurface = Ink,
-                ) else lightColorScheme(
-                    primary = Teal, onPrimary = androidx.compose.ui.graphics.Color.White, secondary = Amber,
-                    background = Navy, surface = NavyCard, onBackground = Ink, onSurface = Ink,
-                )
-            ) {
+            val dark = Look.dark
+            if (Palette.dark != dark) Palette.dark = dark
+            NightlineTheme(compactTypography()) {
                 val jobs by Jobs.all.collectAsState()
                 var report by remember { mutableStateOf(crash) }
                 val prefs = remember { getSharedPreferences("ui", MODE_PRIVATE) }
@@ -215,7 +206,7 @@ class MainActivity : ComponentActivity() {
                 var customChoice by remember { mutableStateOf(settings.custom) }
                 val custom = if (separateChoice) customChoice else null
                 if (showSettings) {
-                    SettingsScreen(
+                    Column(Modifier.background(Navy).safeDrawingPadding()) { SettingsScreen(
                         technicalNames = technicalNames,
                         onTechnicalNames = { technicalNames = it; settings.technicalNames = it },
                         separateChoice = separateChoice,
@@ -223,10 +214,9 @@ class MainActivity : ComponentActivity() {
                         settings = settings,
                         autoMode = autoMode.value,
                         onAutoMode = ::setAutoMode,
-                        version = packageManager.getPackageInfo(packageName, 0).versionName ?: "",
                         onClose = { showSettings = false },
-                    )
-                    return@MaterialTheme
+                    ) }
+                    return@NightlineTheme
                 }
                 var preset by remember {
                     mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
@@ -348,24 +338,18 @@ private fun Screen(
     offerTrash: Boolean,
     onTrash: (Job) -> Unit,
 ) {
-    Column(
-        Modifier.fillMaxSize().background(Navy).safeDrawingPadding().padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        // Compact header: title + actions in one row, presets as small chips in one row.
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Transcodr", color = Ink, fontSize = 22.sp, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
-            if (pending > 1) TextButton(onClick = onConvertAll) { Text("Convert all ($pending)") }
-            Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
-                modifier = Modifier.height(36.dp)) { Text("+ Add") }
-            TextButton(onClick = onSettings) { Text("⚙", fontSize = 20.sp) }
-        }
+  Column(Modifier.fillMaxSize().background(Navy).safeDrawingPadding()) {
+    AppBar("Transcodr", onSettings) {
+        if (pending > 1) TextButton(onClick = onConvertAll) { Text(tr("Convert all ($pending)", "Alle umwandeln ($pending)")) }
+        Button(onClick = onAdd, contentPadding = PaddingValues(horizontal = 14.dp, vertical = 4.dp),
+            modifier = Modifier.height(36.dp)) { Text(tr("+ Add", "+ Clip")) }
+    }
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (custom != null) {
             ChipRow(Codec.entries, custom.codec, { it.label }) { onCustom(custom.copy(codec = it)) }
             ChipRow(Resolution.entries, custom.resolution, { it.label }) { onCustom(custom.copy(resolution = it)) }
-            Text("${custom.label}: original frame rate" + (if (custom.codec == Codec.AVC) " (max 60)" else "") +
-                ", bitrate from resolution and frame rate", color = Teal.copy(alpha = 0.85f), fontSize = 12.sp,
+            Text("${custom.label}: " + tr("original frame rate", "ursprüngliche Bildrate") + (if (custom.codec == Codec.AVC) " (max. 60)" else "") +
+                tr(", bitrate from resolution and frame rate", ", Bitrate nach Auflösung und Bildrate"), color = Teal.copy(alpha = 0.85f), fontSize = 12.sp,
                 maxLines = 2, overflow = TextOverflow.Ellipsis)
         } else {
             ChipRow(Preset.entries, preset, { it.chipLabel(technicalNames) }, onPreset)
@@ -375,19 +359,19 @@ private fun Screen(
         crashReport?.let { r ->
             Card(colors = CardDefaults.cardColors(containerColor = NavyCard), modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("Transcodr crashed last time", color = Amber, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Transcodr crashed last time", "Transcodr ist beim letzten Mal abgestürzt"), color = Amber, fontWeight = FontWeight.SemiBold)
                     Text(r.lines().take(3).joinToString("\n"), color = Ink.copy(alpha = 0.75f), fontSize = 12.sp)
                     Row {
-                        Button(onClick = onCopyReport) { Text("Copy log") }
+                        Button(onClick = onCopyReport) { Text(tr("Copy log", "Protokoll kopieren")) }
                         Spacer(Modifier.width(8.dp))
-                        TextButton(onClick = onDismissReport) { Text("Dismiss") }
+                        TextButton(onClick = onDismissReport) { Text(tr("Dismiss", "Ausblenden")) }
                     }
                 }
             }
         }
         if (jobs.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Share clips from the gallery or the Creators' App,\nor tap + Add.",
+                Text(tr("Share clips from the gallery or the Creators' App,\nor tap + Add.", "Teile Clips aus der Galerie oder der Creators' App\noder tippe auf „+ Clip“."),
                     color = Ink.copy(alpha = 0.6f))
             }
         }
@@ -397,6 +381,7 @@ private fun Screen(
             }
         }
     }
+  }
 }
 
 @Composable
@@ -426,7 +411,7 @@ private fun JobCard(
             Text(job.name, color = Ink, fontWeight = FontWeight.SemiBold)
             job.info?.let { info ->
                 Text(info.summary(), color = Ink.copy(alpha = 0.75f), fontSize = 13.sp)
-                info.profile?.let { Text("Profile: ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) " · rotated ${info.rotation}°" else ""), color = Ink.copy(alpha = 0.5f), fontSize = 12.sp) }
+                info.profile?.let { Text(tr("Profile", "Profil") + ": ${profileName(info.videoCodec, it)}" + (if (info.rotation != 0) tr(" · rotated ${info.rotation}°", " · um ${info.rotation}° gedreht") else ""), color = Ink.copy(alpha = 0.5f), fontSize = 12.sp) }
                 if (job.state is JobState.Queued || job.state is JobState.Running || job.state is JobState.Done) {
                     Text(job.targetLabel, color = Ink.copy(alpha = 0.5f), fontSize = 12.sp)
                 }
@@ -442,7 +427,7 @@ private fun JobCard(
                 val eff = job.effectiveInfo ?: info
                 if (job.state == JobState.Ready && custom == null) {
                     // Expected size for every preset, to compare before choosing.
-                    Text("Sizes: " + Preset.entries.joinToString(" · ") { p ->
+                    Text(tr("Sizes: ", "Größen: ") + Preset.entries.joinToString(" · ") { p ->
                         val sp = Presets.spec(p, eff)
                         "${p.chipLabel(technicalNames)} ~${formatBytes(((sp.videoBitrate + sp.audioBitrate) / 8.0 * eff.durationSec).toLong())}"
                     }, color = Ink.copy(alpha = 0.55f), fontSize = 12.sp)
@@ -453,68 +438,68 @@ private fun JobCard(
                         "${spec.videoBitrate / 1000} kbit/s · ~${formatBytes(((spec.videoBitrate + spec.audioBitrate) / 8.0 * eff.durationSec).toLong())}", color = Teal, fontSize = 13.sp)
                     spec.warning?.let { Text(it, color = Amber, fontSize = 13.sp) }
                 } else if (job.state == JobState.Ready) {
-                    if (info.playsOnPhone) Text("Plays on the phone already", color = Teal, fontSize = 13.sp)
-                    else Text("Needs conversion: no hardware decoder for this", color = Amber, fontSize = 13.sp)
+                    if (info.playsOnPhone) Text(tr("Plays on the phone already", "Läuft auf dem Handy schon so"), color = Teal, fontSize = 13.sp)
+                    else Text(tr("Needs conversion: no hardware decoder for this", "Muss umgewandelt werden: Das Handy kann das nicht abspielen"), color = Amber, fontSize = 13.sp)
                 }
             }
             when (val s = job.state) {
-                JobState.Probing -> Text("Reading file…", color = Ink.copy(alpha = 0.6f))
-                is JobState.ProbeFailed -> Text("Can't read: ${s.message}", color = Amber)
-                JobState.Queued -> Text("Waiting…", color = Ink.copy(alpha = 0.6f))
+                JobState.Probing -> Text(tr("Reading file…", "Liest die Datei …"), color = Ink.copy(alpha = 0.6f))
+                is JobState.ProbeFailed -> Text(tr("Can't read: ${s.message}", "Nicht lesbar: ${s.message}"), color = Amber)
+                JobState.Queued -> Text(tr("Waiting…", "Wartet …"), color = Ink.copy(alpha = 0.6f))
                 is JobState.Running -> {
                     val preparing = s.progress == 0f && s.fps == 0f
                     val spec = job.spec()
                     ProgressBlock(
                         stage = when {
-                            s.paused -> "Paused: phone too hot"
-                            job.effects.stabilize && s.fps == 0f && s.progress > 0f && s.progress < 0.4f -> "Analysing motion…"
-                            preparing -> "Preparing audio…"
-                            else -> "Converting"
+                            s.paused -> tr("Paused: phone too hot", "Pause: Handy zu heiß")
+                            job.effects.stabilize && s.fps == 0f && s.progress > 0f && s.progress < 0.4f -> tr("Analysing motion…", "Untersucht die Bewegung …")
+                            preparing -> tr("Preparing audio…", "Bereitet den Ton vor …")
+                            else -> tr("Converting", "Wird umgewandelt")
                         },
                         progress = if (preparing) null else s.progress,
                         detail = listOfNotNull(
                             if (s.fps > 0f) String.format(java.util.Locale.ROOT, "%.1f fps", s.fps) else null,
                             spec?.let { "→ ${it.label}" },
                         ).joinToString(" · ").ifEmpty { null },
-                        eta = s.etaSec?.let { "${formatDuration(it.toDouble())} left" },
+                        eta = s.etaSec?.let { tr("${formatDuration(it.toDouble())} left", "noch ${formatDuration(it.toDouble())}") },
                     )
                 }
-                JobState.Saving -> ProgressBlock("Saving to gallery…", null, null, null)
-                is JobState.Done -> Text("Done · ${formatBytes(s.sizeBytes)} · took ${formatDuration(s.tookSec.toDouble())}" +
+                JobState.Saving -> ProgressBlock(tr("Saving to gallery…", "Speichert in die Galerie …"), null, null, null)
+                is JobState.Done -> Text(tr("Done · ${formatBytes(s.sizeBytes)} · took ${formatDuration(s.tookSec.toDouble())}", "Fertig · ${formatBytes(s.sizeBytes)} · Dauer ${formatDuration(s.tookSec.toDouble())}") +
                     " · Movies/Transcodr" + (s.check?.let { "\n$it" } ?: "") +
-                    (if (job.originalTrashed) "\nOriginal moved to the bin" else ""), color = Teal, fontSize = 13.sp)
-                is JobState.Failed -> Text("Failed: ${s.message}", color = Amber, fontSize = 12.sp)
-                JobState.Cancelled -> Text("Cancelled", color = Ink.copy(alpha = 0.6f))
+                    (if (job.originalTrashed) "\n" + tr("Original moved to the bin", "Original liegt im Papierkorb") else ""), color = Teal, fontSize = 13.sp)
+                is JobState.Failed -> Text(tr("Failed: ${s.message}", "Fehlgeschlagen: ${s.message}"), color = Amber, fontSize = 12.sp)
+                JobState.Cancelled -> Text(tr("Cancelled", "Abgebrochen"), color = Ink.copy(alpha = 0.6f))
                 JobState.Ready -> {}
             }
             FlowRow(itemVerticalAlignment = Alignment.CenterVertically) {
                 when (val s = job.state) {
                     JobState.Ready, JobState.Cancelled, is JobState.Failed ->
                         if (job.info != null) Button(onClick = { onConvert(job.id) }) {
-                            Text(if (job.state == JobState.Ready) "Convert" else "Retry")
+                            Text(if (job.state == JobState.Ready) tr("Convert", "Umwandeln") else tr("Retry", "Nochmal"))
                         }.also {
                             if (job.info != null) {
-                                TextButton(onClick = { trimming = !trimming }) { Text(if (trimming) "Close trim" else "Trim") }
-                                TextButton(onClick = { options = !options }) { Text(if (options) "Close options" else "Options") }
+                                TextButton(onClick = { trimming = !trimming }) { Text(if (trimming) tr("Close trim", "Kürzen schließen") else tr("Trim", "Kürzen")) }
+                                TextButton(onClick = { options = !options }) { Text(if (options) tr("Close options", "Optionen schließen") else tr("Options", "Optionen")) }
                             }
                         }
-                    JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text("Cancel") }
+                    JobState.Queued, is JobState.Running -> OutlinedButton(onClick = { onCancel(job) }) { Text(tr("Cancel", "Abbrechen")) }
                     is JobState.Done -> {
-                        Button(onClick = { onShare(s.output) }) { Text("Share") }
+                        Button(onClick = { onShare(s.output) }) { Text(tr("Share", "Teilen")) }
                         Spacer(Modifier.width(8.dp))
-                        OutlinedButton(onClick = { onOpen(s.output) }) { Text("Play") }
+                        OutlinedButton(onClick = { onOpen(s.output) }) { Text(tr("Play", "Abspielen")) }
                         if (offerTrash && !job.originalTrashed) {
-                            TextButton(onClick = { onTrash(job) }) { Text("Original → bin") }
+                            TextButton(onClick = { onTrash(job) }) { Text(tr("Original → bin", "Original → Papierkorb")) }
                         }
                     }
                     else -> {}
                 }
                 Spacer(Modifier.width(4.dp))
                 if (job.state is JobState.Failed) {
-                    TextButton(onClick = onCopyLog) { Text("Copy log") }
+                    TextButton(onClick = onCopyLog) { Text(tr("Copy log", "Protokoll kopieren")) }
                 }
                 if (job.state !is JobState.Running && job.state != JobState.Queued && job.state != JobState.Saving) {
-                    TextButton(onClick = { onRemove(job.id) }) { Text("Remove") }
+                    TextButton(onClick = { onRemove(job.id) }) { Text(tr("Remove", "Entfernen")) }
                 }
             }
         }

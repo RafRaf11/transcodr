@@ -108,7 +108,7 @@ fun describe(e: Throwable): String =
 /** "42 % · 12.3 fps · 1:05 left". Not one format string: "% ·" would be read as a format spec. */
 fun progressText(progress: Float, fps: Float, etaSec: Long?): String =
     "${(progress * 100).toInt()} % · " + String.format(java.util.Locale.ROOT, "%.1f fps", fps) +
-        (etaSec?.let { " · ${formatDuration(it.toDouble())} left" } ?: "")
+        (etaSec?.let { " · " + tr("${formatDuration(it.toDouble())} left", "noch ${formatDuration(it.toDouble())}") } ?: "")
 
 /** ffprobe sometimes reports the numeric profile_idc; turn the common ones into names. */
 fun profileName(codec: String, profile: String): String {
@@ -124,7 +124,7 @@ fun profileName(codec: String, profile: String): String {
 
 /** Keyframe check of an encoded file, from ffprobe "pts_time,flags" CSV lines. */
 data class KeyframeStats(val packets: Int, val keyframes: Int, val maxGapSec: Double) {
-    override fun toString() = "$keyframes keyframes in $packets frames, max gap " +
+    override fun toString() = tr("$keyframes keyframes in $packets frames, max gap ", "$keyframes Keyframes in $packets Bildern, größter Abstand ") +
         String.format(java.util.Locale.ROOT, "%.1f s", maxGapSec)
 
     companion object {

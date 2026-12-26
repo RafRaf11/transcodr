@@ -7,10 +7,12 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /** Colour handling per clip. Sony doesn't tag S-Log3 in the file, so that one is a manual choice. */
-enum class ColorFix(val label: String) {
-    NONE("As shot"),
-    SLOG3("S-Log3 → normal"),
-    HLG("HLG → normal"),
+enum class ColorFix(private val en: String, private val de: String) {
+    NONE("As shot", "Wie aufgenommen"),
+    SLOG3("S-Log3 → normal", "S-Log3 → normal"),
+    HLG("HLG → normal", "HLG → normal");
+
+    val label get() = tr(en, de)
 }
 
 /** Per-clip extras on top of preset/trim. Defaults change nothing. */
@@ -35,9 +37,9 @@ data class Effects(
 
     fun summary(): String = listOfNotNull(
         color.takeIf { it != ColorFix.NONE }?.label,
-        "stabilised".takeIf { stabilize },
-        crop916?.let { "9:16 crop" },
-        slowMo.takeIf { it > 1 }?.let { "${it}× slow motion" },
+        tr("stabilised", "stabilisiert").takeIf { stabilize },
+        crop916?.let { tr("9:16 crop", "Zuschnitt 9:16") },
+        slowMo.takeIf { it > 1 }?.let { tr("${it}× slow motion", "${it}× Zeitlupe") },
     ).joinToString(" · ")
 
     companion object {

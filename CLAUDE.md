@@ -61,10 +61,11 @@ in WhatsApp. Plan, milestones and **open points**: `PLAN.md`.
 
 - Icon follows the Nightline design system (see the memory note / Wattline).
 - Compact UI like Homeping: `Compact.kt` (`CompactScale`: dp × 0.88, text × 0.77; `compactTypography()`, line height 1.3 em) wraps the whole tree.
-- Light and dark: Settings → Appearance ("Like the phone" / Light / Dark, `ThemeCard`, applied with `UiModeManager.setApplicationNightMode`, copy in prefs "ui"/"theme"); by default the app follows the phone's dark mode. Colours live in `Palette.kt` as
-  getters (Navy = background, NavyCard, Teal, Amber, Ink = text, …), chosen by `Palette.dark`,
-  which `MainActivity.onCreate` sets from the configuration (a mode switch recreates the
-  activity). Use them instead of `Color.White` or new hex colours.
+- Colours, theme, top bar and settings page are in `Nightline.kt`, the same file in all of the owner's Compose apps:
+  change it everywhere or not at all. `Palette.kt` holds the same colours under short names (Navy = background,
+  NavyCard, Teal, Amber, Ink = text, …); `Palette.dark` follows `Look` and is set at the top of the screen.
+- Texts stand in both languages where they are used: `tr("English", "Deutsch")` (`Lang.kt`); language and light/dark
+  follow the phone unless chosen in the settings.
 - Owner records XAVC S 10-bit 4:2:2 and XAVC HS; rarely S-Log3 (no LUT).
 - Android only, no PC tool.
 

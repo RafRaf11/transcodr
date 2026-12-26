@@ -9,11 +9,21 @@ import kotlin.math.roundToInt
  * [short] is the use-case name, [technical] the encoding of the output file;
  * Settings → "Technical preset names" picks which one the chips show (default technical).
  */
-enum class Preset(val label: String, val short: String, val technical: String, val suffix: String, val description: String) {
-    PHONE("Phone 4K", "Phone 4K", "H.265 10-bit 4K", "phone4k", "Phone 4K: original resolution and frame rate, for the gallery"),
-    PHONE_1080("Phone 1080p", "Phone 1080p", "H.265 10-bit 1080p", "phone1080p", "Phone 1080p: original frame rate, about a third of the size, for the gallery"),
-    WHATSAPP("WhatsApp 720p", "WA 720p", "H.264 720p", "wa720p", "WhatsApp 720p, 25/30 fps: send with HD on, WhatsApp keeps it unchanged"),
-    WHATSAPP_DOC("WhatsApp 1080p", "WA 1080p", "H.264 1080p", "wa1080p", "WhatsApp 1080p, up to 50/60 fps: send via 📎 → Document, no recompression"),
+enum class Preset(private val en: String, private val de: String, private val enShort: String, private val deShort: String,
+                  private val tech: String, val suffix: String, private val enText: String, private val deText: String) {
+    PHONE("Phone 4K", "Handy 4K", "Phone 4K", "Handy 4K", "H.265 10-bit 4K", "phone4k",
+        "Phone 4K: original resolution and frame rate, for the gallery", "Handy 4K: ursprüngliche Auflösung und Bildrate, für die Galerie"),
+    PHONE_1080("Phone 1080p", "Handy 1080p", "Phone 1080p", "Handy 1080p", "H.265 10-bit 1080p", "phone1080p",
+        "Phone 1080p: original frame rate, about a third of the size, for the gallery", "Handy 1080p: ursprüngliche Bildrate, etwa ein Drittel der Größe, für die Galerie"),
+    WHATSAPP("WhatsApp 720p", "WhatsApp 720p", "WA 720p", "WA 720p", "H.264 720p", "wa720p",
+        "WhatsApp 720p, 25/30 fps: send with HD on, WhatsApp keeps it unchanged", "WhatsApp 720p, 25/30 fps: mit HD senden, WhatsApp lässt es dann unverändert"),
+    WHATSAPP_DOC("WhatsApp 1080p", "WhatsApp 1080p", "WA 1080p", "WA 1080p", "H.264 1080p", "wa1080p",
+        "WhatsApp 1080p, up to 50/60 fps: send via 📎 → Document, no recompression", "WhatsApp 1080p, bis 50/60 fps: über 📎 → Dokument senden, wird nicht neu komprimiert");
+
+    val label get() = tr(en, de)
+    val short get() = tr(enShort, deShort)
+    val technical get() = tr(tech, tech.replace("10-bit", "10 Bit"))
+    val description get() = tr(enText, deText)
 }
 
 /** Everything the engine needs to know about the output. Width/height are in stored (unrotated) orientation. */
@@ -71,7 +81,7 @@ object Presets {
             val video = budgetBitrate(info.durationSec, DOCUMENT_BUDGET_BYTES, DOC_AUDIO, DOC_MIN_VIDEO, DOC_MAX_VIDEO)
             val bytes = (video + DOC_AUDIO) / 8.0 * info.durationSec
             val warning = if (bytes > DOCUMENT_BUDGET_BYTES)
-                "~${formatBytes(bytes.toLong())}: over WhatsApp's 2 GB document limit. Trim it first." else null
+                "~${formatBytes(bytes.toLong())}: " + tr("over WhatsApp's 2 GB document limit. Trim it first.", "über der WhatsApp-Grenze von 2 GB für Dokumente. Erst kürzen.") else null
             OutputSpec(preset, MediaFormat.MIMETYPE_VIDEO_AVC, w, h, fps, video, DOC_AUDIO, tenBit = false, warning = warning)
         }
         Preset.WHATSAPP -> {
@@ -79,7 +89,7 @@ object Presets {
             val video = whatsappVideoBitrate(info.durationSec)
             val bytes = (video + WA_AUDIO) / 8.0 * info.durationSec
             val warning = if (bytes > WHATSAPP_BUDGET_BYTES)
-                "~${formatBytes(bytes.toLong())}: too long for WhatsApp HD (100 MB). Send as document or trim." else null
+                "~${formatBytes(bytes.toLong())}: " + tr("too long for WhatsApp HD (100 MB). Send as document or trim.", "zu lang für WhatsApp HD (100 MB). Als Dokument senden oder kürzen.") else null
             OutputSpec(
                 preset, MediaFormat.MIMETYPE_VIDEO_AVC, w, h, reducedFps(info.fps),
                 video, WA_AUDIO, tenBit = false, warning = warning,
@@ -219,10 +229,12 @@ enum class Codec(val label: String, val tag: String, val mime: String, val tenBi
     AVC("H.264", "h264", MediaFormat.MIMETYPE_VIDEO_AVC, false),
 }
 
-enum class Resolution(val label: String, val tag: String, val shortSide: Int?) {
+enum class Resolution(private val en: String, val tag: String, val shortSide: Int?) {
     ORIGINAL("Original", "orig", null),
     P1080("1080p", "1080p", 1080),
-    P720("720p", "720p", 720),
+    P720("720p", "720p", 720);
+
+    val label get() = if (this == ORIGINAL) tr(en, "Original") else en
 }
 
 data class Custom(val codec: Codec, val resolution: Resolution) {

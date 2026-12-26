@@ -85,14 +85,14 @@ object AutoConvert {
         } catch (e: Exception) {
             // Not allowed from the background (battery optimisation on): ask the user to open the app.
             val nm = context.getSystemService(NotificationManager::class.java)
-            nm.createNotificationChannel(NotificationChannel("auto", "New clips", NotificationManager.IMPORTANCE_DEFAULT))
+            nm.createNotificationChannel(NotificationChannel("auto", tr("New clips", "Neue Clips"), NotificationManager.IMPORTANCE_DEFAULT))
             val open = PendingIntent.getActivity(context, 3,
                 Intent(context, MainActivity::class.java).putExtra(MainActivity.EXTRA_START_QUEUE, true),
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             nm.notify(3, Notification.Builder(context, "auto")
                 .setSmallIcon(R.drawable.ic_launcher_monochrome)
-                .setContentTitle(if (queued == 1) "1 new clip to convert" else "$queued new clips to convert")
-                .setContentText("Tap to start. Allow Transcodr to run unrestricted to skip this step.")
+                .setContentTitle(if (queued == 1) tr("1 new clip to convert", "1 neuer Clip zum Umwandeln") else tr("$queued new clips to convert", "$queued neue Clips zum Umwandeln"))
+                .setContentText(tr("Tap to start. Allow Transcodr to run unrestricted to skip this step.", "Zum Starten tippen. Mit uneingeschränkter Akkunutzung entfällt dieser Schritt."))
                 .setContentIntent(open).setAutoCancel(true).build())
         }
     }
