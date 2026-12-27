@@ -16,11 +16,18 @@ Phones like the Galaxy S23 have no hardware decoder for 4:2:2 video, so the
 gallery, WhatsApp and most editors can't open these clips. Transcodr decodes
 them in software with FFmpeg and encodes with the phone's hardware encoder.
 
-<p>
-  <img src="docs/screenshots/clip.png" width="260" alt="A 4K 100 fps clip from the Sony a6700, with its codec details and the expected output size">
-  <img src="docs/screenshots/converting.png" width="260" alt="The clip converting to H.265 10-bit, with progress, speed and time left">
-  <img src="docs/screenshots/done.png" width="260" alt="Conversion done: 108 MB in Movies/Transcodr, with Share and Play">
+<p align="center">
+  <img src="docs/screenshots/clip.png" width="260" alt="A 4K clip from the Sony a6700, with its codec details and the expected output sizes">
+  <img src="docs/screenshots/options.png" width="260" alt="Options for a clip: colours, stabilising, crop to 9:16 and slow motion">
+  <img src="docs/screenshots/converting.png" width="260" alt="Three clips in the queue: one done, one converting with speed and time left, one waiting">
 </p>
+
+<p align="center">
+  <img src="docs/screenshots/tablet-converting.png" width="540" alt="The queue on a tablet held sideways">
+  <img src="docs/screenshots/tall-options.png" width="250" alt="The options on a tablet held upright">
+</p>
+
+<p align="center"><sub>Phone and tablet, with made-up clips.</sub></p>
 
 ## Presets
 
