@@ -32,6 +32,8 @@ data class Job(
     val effects: Effects = Effects(),
     /** Added by auto mode (not by the user). */
     val auto: Boolean = false,
+    /** The question about slow motion was answered (or never needs asking: auto mode). */
+    val slowMoAsked: Boolean = false,
     /** The original was moved to the bin after converting. */
     val originalTrashed: Boolean = false,
 ) {
@@ -43,6 +45,9 @@ data class Job(
      * (all frames at fps/factor, no sound), and SDR after a colour fix.
      */
     val effectiveInfo: ClipInfo? get() = info?.let { effects.applyTo(it, sourceSeconds!!) }
+    /** The clip is waiting for an answer to "4× slow motion?". */
+    val asksSlowMo: Boolean get() = !slowMoAsked && !auto && state == JobState.Ready && effects.slowMo == 1 &&
+        info?.let { Effects.asksSlowMo(it.fps) } == true
     val trimStart: Double get() = trim?.start ?: 0.0
     fun spec(): OutputSpec? = effectiveInfo?.let { i -> custom?.let { CustomSpecs.spec(it, i) } ?: Presets.spec(preset, i) }
     val targetLabel: String get() = custom?.label ?: preset.label
@@ -66,6 +71,13 @@ object Jobs {
 
     fun update(id: Long, f: (Job) -> Job) =
         _all.update { list -> list.map { if (it.id == id) f(it) else it } }
+
+    /** The answer to the slow motion question for these clips. */
+    fun answerSlowMo(ids: Collection<Long>, slow: Boolean) = ids.forEach { id ->
+        update(id) { j ->
+            j.copy(slowMoAsked = true, effects = if (slow) j.effects.copy(slowMo = Effects.ASK_FACTOR) else j.effects)
+        }
+    }
 
     fun setState(id: Long, state: JobState) = update(id) { it.copy(state = state) }
 

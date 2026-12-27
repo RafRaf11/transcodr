@@ -63,8 +63,15 @@ data class Effects(
 
         private fun isWhole(fps: Double, f: Int): Boolean {
             val out = fps / f
-            return listOf(23.976, 24.0, 25.0, 29.97, 30.0, 50.0, 59.94, 60.0).any { kotlin.math.abs(it - out) < 0.05 }
+            // Phones don't hold their rate exactly (119.6 instead of 120), so 1 % off still counts.
+            return listOf(24.0, 25.0, 30.0, 50.0, 60.0).any { kotlin.math.abs(it - out) <= it * 0.01 }
         }
+
+        /** The factor the app asks about when a clip is added. */
+        const val ASK_FACTOR = 4
+
+        /** Whether to ask: 100 and 120 fps clips, which 4× slower play at 25 or 30 fps. */
+        fun asksSlowMo(fps: Double): Boolean = ASK_FACTOR in slowMoFactors(fps) && fps / ASK_FACTOR < 31
     }
 }
 

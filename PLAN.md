@@ -95,7 +95,8 @@ tested in daily use; a 1.1.1 follows if something is off):
   tones and highlights against the camera's own LUT look).
 - Stabilisation (vid.stab, two passes; check speed and the zoom).
 - 9:16 crop with position slider.
-- Slow motion 2×/4× (50p/100p clips).
+- Slow motion 2×/4× (50p/100p clips). Since 1.3.0 the app asks about 4× when a
+  100 or 120 fps clip is added (`SlowMo.kt`).
 
 **Offered, not decided:**
 - Auto mode folder filter: "all folders" (current) or only the Creators' App

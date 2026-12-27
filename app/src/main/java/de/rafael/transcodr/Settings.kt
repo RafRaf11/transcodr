@@ -31,6 +31,10 @@ class Settings(context: Context) {
     var offerTrash: Boolean
         get() = prefs.getBoolean("offer_trash", true)
         set(v) = prefs.edit().putBoolean("offer_trash", v).apply()
+    /** Ask about 4× slow motion when a 100 or 120 fps clip is added. */
+    var askSlowMo: Boolean
+        get() = prefs.getBoolean("ask_slow_mo", true)
+        set(v) = prefs.edit().putBoolean("ask_slow_mo", v).apply()
     /** The main screen's current choice, which auto mode uses too. */
     var preset: Preset
         get() = runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE)
@@ -55,6 +59,7 @@ fun SettingsScreen(
 ) {
     var charging by remember { mutableStateOf(settings.autoOnlyCharging) }
     var trash by remember { mutableStateOf(settings.offerTrash) }
+    var askSlowMo by remember { mutableStateOf(settings.askSlowMo) }
     SettingsPage("Transcodr", onClose) {
         SettingsGroup(tr("Automation", "Automatik")) {
             SwitchRow(
@@ -79,6 +84,16 @@ fun SettingsScreen(
                 "Nach dem Umwandeln erscheint eine Taste, die das Original der Kamera in den Papierkorb legt " +
                 "(30 Tage lang wiederherstellbar). Ein 4:2:2-Original ist 3–5× so groß wie die fertige Datei."),
             trash, change = { trash = it; settings.offerTrash = it },
+        )
+        }
+        SettingsGroup(tr("Slow motion", "Zeitlupe")) {
+            SwitchRow(
+            tr("Ask for 100 and 120 fps clips", "Bei Clips mit 100 und 120 fps fragen"),
+            tr("When you add such a clip, ask whether to make it 4× slower (25 or 30 fps). Clips converted " +
+                "automatically keep their speed. Slow motion is always in a clip's options too.",
+                "Beim Hinzufügen fragen, ob der Clip 4× langsamer werden soll (25 oder 30 fps). Automatisch " +
+                "umgewandelte Clips behalten ihr Tempo. Zeitlupe gibt es auch immer in den Optionen eines Clips."),
+            askSlowMo, change = { askSlowMo = it; settings.askSlowMo = it },
         )
         }
         SettingsGroup(tr("Presets", "Vorgaben")) {

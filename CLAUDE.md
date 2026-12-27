@@ -49,6 +49,9 @@ in WhatsApp. Plan, milestones and **open points**: `PLAN.md`.
   9:16 crop only for clips displayed in landscape; slow motion keeps every frame
   and timestamps them at fps/factor (no audio). HLG sources going to an 8-bit
   output get the HLG fix automatically.
+- **Slow motion question (v1.3, `SlowMo.kt`):** `Job.asksSlowMo` = Ready, 100/120 fps
+  (`Effects.asksSlowMo`, 1 % tolerance), not answered yet. Auto mode never asks and
+  keeps normal speed. Closing the dialog counts as normal speed.
 - **Auto mode (`AutoConvert.kt`):** JobScheduler content trigger on MediaStore
   videos (re-armed after each run and on boot); starting the service from the
   background needs the battery-optimisation exemption, else a notification.
