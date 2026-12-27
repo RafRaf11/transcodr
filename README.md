@@ -55,6 +55,8 @@ WA 720p, WA 1080p) or replace the presets with a free choice of codec
 - Per clip: S-Log3/HLG → normal colours (computed 3D LUT), stabilisation
   (vid.stab, two passes), 9:16 crop with adjustable position, slow motion for
   50p/100p clips, and full-resolution photos from the trim view.
+- Add a 100 or 120 fps clip and the app asks whether to make it 4× slower, at
+  25 or 30 fps (can be switched off in the settings).
 - Each card shows the expected size for every preset.
 - Settings: auto mode (converts new clips the phone
   can't play, optionally only while charging); offer to move originals to the bin.

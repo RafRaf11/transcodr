@@ -222,7 +222,7 @@ class MainActivity : ComponentActivity() {
                     mutableStateOf(runCatching { Preset.valueOf(prefs.getString("preset", "")!!) }.getOrDefault(Preset.PHONE))
                 }
                 fun wanted(j: Job) = j.state == JobState.Ready && j.info != null &&
-                    (custom != null || preset != Preset.PHONE || j.info.playsOnPhone == false)
+                    (custom != null || preset != Preset.PHONE || j.info.playsOnPhone == false || j.effects.any)
                 Screen(
                     jobs = jobs,
                     preset = preset,
@@ -262,6 +262,7 @@ class MainActivity : ComponentActivity() {
                     onShare = { share(it) },
                     onOpen = { open(it) },
                 )
+                if (settings.askSlowMo) SlowMoQuestion(jobs.filter { it.asksSlowMo })
             }
         }
     } }

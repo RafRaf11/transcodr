@@ -213,6 +213,12 @@ class ClipTest {
         assertEquals(emptyList<Int>(), Effects.slowMoFactors(25.0))
     }
 
+    @Test fun slowMotionIsOfferedFor100And120() {
+        for (fps in listOf(100.0, 120.0, 119.88, 119.6)) assertTrue("$fps", Effects.asksSlowMo(fps))
+        for (fps in listOf(25.0, 50.0, 59.94, 60.0, 90.0, 240.0)) assertFalse("$fps", Effects.asksSlowMo(fps))
+        assertEquals(listOf(2, 4, 5), Effects.slowMoFactors(119.88))
+    }
+
     @Test fun effectiveInfoAppliesEffects() {
         val e = Effects(crop916 = 0.5f, slowMo = 4).applyTo(clip("h264", "yuv422p10le", fps = 100.0), 60.0)
         assertEquals(1216, e.width); assertEquals(25.0, e.fps, 1e-9); assertEquals(240.0, e.durationSec, 1e-9)
